@@ -9,4 +9,15 @@ assert(source.lastIndexOf('SetErrorLevel 21', payload) > source.indexOf('update_
 assert(source.indexOf('IfErrors update_install_failed', payload) < registry, 'Extraction errors must be checked before registering the version.');
 assert(source.indexOf('SetErrorLevel 0', registry) > registry, 'Success must not be reported before registration.');
 assert(source.includes('SetErrorLevel 20'), 'Busy preflight exit code must be preserved.');
-console.log('PASS: no skipped locked files; failure code before extraction; version registration only after copy checks.');
+const migration = source.indexOf('-ApplicationName "${APP_NAME}"');
+assert(migration > payload && migration < registry, 'Shortcut migration must finish before version registration.');
+assert(source.includes('StrCmp $R0 "0" update_shortcuts_cleaned'), 'Migration failure must abort installation.');
+const cleanup = await fs.readFile(new URL('../installer/windows/cleanup_legacy_shortcuts.ps1', import.meta.url), 'utf8');
+assert(cleanup.includes('IsNullOrWhiteSpace($link.Arguments)'), 'Custom shortcut arguments must be preserved.');
+assert(cleanup.includes('GetFullPath($link.TargetPath) -ne $target'), 'Unrelated shortcut targets must be preserved.');
+assert(cleanup.indexOf('Shortcut backup hash mismatch') < cleanup.indexOf('Remove-Item -LiteralPath'), 'A verified backup must precede removal.');
+assert(!/Remove-Item[^\n]*-Recurse/.test(cleanup), 'Shortcut cleanup must not recursively remove user directories.');
+assert(!cleanup.includes('Get-FileHash'), 'NSIS-launched PowerShell must not depend on module-autoloaded hashing commands.');
+assert(cleanup.includes('[Security.Cryptography.SHA256]::Create()'), 'Shortcut backups must still use SHA-256.');
+assert(source.includes('last-shortcut-migration-error.txt'), 'Installer migration failures must retain their diagnostic output.');
+console.log('PASS: extraction guards; checked migration before registration; exact-target/custom-argument protection; verified backup before literal removal.');

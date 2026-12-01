@@ -55,6 +55,7 @@ Section "本体" SEC_MAIN
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File /oname=prepare_update.ps1 "prepare_update.ps1"
+  File /oname=cleanup_legacy_shortcuts.ps1 "cleanup_legacy_shortcuts.ps1"
   nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\prepare_update.ps1" -InstallRoot "$INSTDIR"'
   Pop $R0
   Pop $R1
@@ -82,6 +83,16 @@ Section "本体" SEC_MAIN
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\アンインストール.lnk" "$INSTDIR\Uninstall-PropertyListAutomation.exe"
   CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\START_WINDOWS.bat"
   IfErrors update_install_failed
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\cleanup_legacy_shortcuts.ps1" -InstallRoot "$INSTDIR" -ApplicationName "${APP_NAME}"'
+  Pop $R0
+  Pop $R1
+  StrCmp $R0 "0" update_shortcuts_cleaned
+  FileOpen $R2 "$INSTDIR\data\last-shortcut-migration-error.txt" w
+  IfErrors update_install_failed
+  FileWriteUTF16LE $R2 "Exit code: $R0$\r$\n$R1"
+  FileClose $R2
+  Goto update_install_failed
+  update_shortcuts_cleaned:
 
   WriteRegStr HKCU "Software\PropertyListAutomation" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"

@@ -1,5 +1,5 @@
 param([Parameter(Mandatory = $true)][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$ExpectedHash,
-      [string]$PreviewVersion = '2026.12.01.4')
+      [string]$PreviewVersion = '2026.12.01.6')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:USERNAME -ne 'WDAGUtilityAccount' -or $PSScriptRoot -ne 'C:\Input') {
@@ -123,6 +123,17 @@ try {
   Start-Sleep -Seconds 3
   $old = Install 'old.exe'
   Check ($old.exitCode -eq 0 -and (Version) -eq '2026.11.22.1') 'Old baseline install failed.'
+  $applicationName = (Get-ItemProperty -LiteralPath $key).DisplayName
+  $programs = [Environment]::GetFolderPath('Programs')
+  $legacy = @((Join-Path $programs 'Property List Automation.lnk'),
+    (Join-Path $programs ($applicationName + '.lnk')),
+    (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Property List Automation.lnk'))
+  $linkShell = New-Object -ComObject WScript.Shell
+  foreach($legacyPath in $legacy) {
+    $shortcut = $linkShell.CreateShortcut($legacyPath)
+    $shortcut.TargetPath = Join-Path $app 'START_WINDOWS.bat'
+    $shortcut.Save()
+  }
   foreach($relative in @('data/chrome_capture.json','data/realpro_chunk_cache.json','exports/fixture.csv','outputs/fixture.txt')) {
     $destination = Join-Path $app $relative
     New-Item -ItemType Directory -Path (Split-Path $destination) -Force | Out-Null
@@ -147,9 +158,21 @@ try {
   $launch = Launch-Shortcut $PreviewVersion
   Record '2-old-to-new-exe-upgrade-and-data-preservation' @{ oldVersion = '2026.11.22.1'; newVersion = $PreviewVersion; dataHashes = $dataHashes; launch = $launch }
   $links = App-Links
+  foreach($legacyPath in $legacy) { Check (-not (Test-Path -LiteralPath $legacyPath)) 'Matching legacy shortcut survived the upgrade.' }
+  $migrationBackups = @(Get-ChildItem -LiteralPath (Join-Path $app 'backups') -Directory -Filter 'shortcut-migration-*')
+  $backedUpLinks = @($migrationBackups | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.lnk' })
+  Check ($backedUpLinks.Count -eq 3) 'Legacy shortcuts were not all backed up before removal.'
   Check ((Get-ItemProperty -LiteralPath $key).DisplayVersion -eq $PreviewVersion) 'Uninstall version not updated.'
   Record '4-single-shortcut-per-location' $links
   Stop-App
+  $unrelated = $linkShell.CreateShortcut($legacy[0])
+  $unrelated.TargetPath = Join-Path $env:WINDIR 'System32\notepad.exe'
+  $unrelated.Save()
+  $repeatInstall = Install 'new.exe'
+  Check ($repeatInstall.exitCode -eq 0) 'Same-version reinstall failed.'
+  Check ((Test-Path -LiteralPath $legacy[0]) -and $linkShell.CreateShortcut($legacy[0]).TargetPath -eq $unrelated.TargetPath) 'A nonmatching user shortcut was removed.'
+  Equal-Hashes $dataHashes (Data-Hashes) 'Same-version install data'
+  Record '4b-matching-legacy-backup-and-nonmatching-shortcut-preservation' @{ backedUpLegacyLinks = $backedUpLinks.Count; nonmatchingShortcutPreserved = $true }
   $restored = Install 'old.exe'
   Check ($restored.exitCode -eq 0) 'Could not establish old version for failure injection.'
   Equal-Hashes $oldCore (Core-Hashes) 'Old baseline before failure'
