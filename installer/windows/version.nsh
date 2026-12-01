@@ -1,1 +1,1 @@
-!define APP_VERSION "2026.12.01.7"
+!define APP_VERSION "2026.12.01.8"

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { appendLoopTestHistory, buildLoopTestReport, readLoopTestHistory } from "./loop_test.mjs";
 import { readDetailCoverageStatus } from "./detail_coverage.mjs";
+import { stageRealproCapture } from "./realpro_staged_capture.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const SRC_DIR = path.join(ROOT, "src");
@@ -357,6 +358,39 @@ const server = http.createServer(async (request, response) => {
           detail: error.message,
           savedCheckpoint: error.savedCheckpoint === true,
         });
+      }
+      return;
+    }
+
+    if (url.pathname === "/api/realpro-staged-recapture" && request.method === "POST") {
+      try {
+        const body = await readJsonBody(request, 1_000_000);
+        if (body.confirmation !== "capture-to-separate-folder") {
+          sendJson(response, 400, { error: "別保存先への全ページ取得の明示確認が必要です。" });
+          return;
+        }
+        const result = await withCaptureMutation("リアプロ別保存先への再取得", () => stageRealproCapture({
+          dataDir: DATA_DIR,
+          expectedPages: body.expectedPages,
+          criteriaJson: String(body.criteriaJson || ""),
+          writeJson: writeJsonAtomically,
+          validate: (data, expected) => summarizeRepairData(data, expected, data, () => null),
+          capture: async ({ requested, outputPath, criteriaJson }) => {
+            const captureUrl = new URL("http://localhost/capture");
+            captureUrl.searchParams.set("realproPageNumbers", requested.join(","));
+            captureUrl.searchParams.set("criteriaJson", criteriaJson);
+            captureUrl.searchParams.set("skipRealproDetails", "1");
+            return (await runChromeCapture(captureUrl, {
+              outputPath, completeOnReturn: false, isolatedListOnly: true,
+            })).data;
+          },
+        }));
+        captureProgress = { ...captureProgress, status: "incomplete", phase: "list",
+          label: "別保存先の一覧検証が終了", message: "原本は未採用です。検証結果を確認してください。" };
+        sendJson(response, 200, result);
+      } catch (error) {
+        failCaptureProgress("別保存先への再取得を停止しました。保存済み原本と診断結果を確認してください。");
+        sendJson(response, error.statusCode || 500, { error: "別保存先への再取得を停止しました。原本への自動採用は行いません。" });
       }
       return;
     }
@@ -2409,7 +2443,7 @@ async function somePathExists(filePaths) {
   return false;
 }
 
-function runChromeCapture(url, { outputPath = path.join(DATA_DIR, "chrome_capture.json"), completeOnReturn = true } = {}) {
+function runChromeCapture(url, { outputPath = path.join(DATA_DIR, "chrome_capture.json"), completeOnReturn = true, isolatedListOnly = false } = {}) {
   const realproPageNumbers = parsePageNumbers(url.searchParams.get("realproPageNumbers"));
   const realproPages = realproPageNumbers.length || clampPageCount(url.searchParams.get("realproPages"), 1, 200, 2);
   const realproStartPage = realproPageNumbers[0] || clampPageCount(url.searchParams.get("realproStartPage"), 1, 10000, 1);
@@ -2439,7 +2473,7 @@ function runChromeCapture(url, { outputPath = path.join(DATA_DIR, "chrome_captur
   ];
   if (realproPageNumbers.length) args.push("--realpro-page-numbers", realproPageNumbers.join(","));
   if (skipRealproDetails) args.push("--skip-realpro-details");
-  if (useESeikatsuCache) args.push("--skip-eseikatsu-capture");
+  if (useESeikatsuCache || isolatedListOnly) args.push("--skip-eseikatsu-capture");
 
   return new Promise((resolve, reject) => {
     const child = spawnCapturePython(args, { PROPERTY_LIST_CAPTURE_OUTPUT: outputPath });
@@ -2476,7 +2510,7 @@ function runChromeCapture(url, { outputPath = path.join(DATA_DIR, "chrome_captur
       }
       let eSeikatsuCache = null;
       let eSeikatsuCacheRefreshed = false;
-      if (useESeikatsuCache) {
+      if (useESeikatsuCache && !isolatedListOnly) {
         let merged = await mergeESeikatsuCache(data, { trustSameDay: true });
         if (!merged.eSeikatsuCache?.used) {
           const totalStatus = await buildESeikatsuTotalStatus();
