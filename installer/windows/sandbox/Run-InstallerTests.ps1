@@ -1,5 +1,5 @@
 param([Parameter(Mandatory = $true)][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$ExpectedHash,
-      [string]$PreviewVersion = '2026.12.01.6')
+      [string]$PreviewVersion = '2026.12.01.7')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:USERNAME -ne 'WDAGUtilityAccount' -or $PSScriptRoot -ne 'C:\Input') {
@@ -106,9 +106,10 @@ try {
   Save-Report
   Check (-not (Test-Path -LiteralPath $app)) 'Sandbox application folder is not empty.'
   Check (-not (Test-Path -LiteralPath $key)) 'Sandbox already has an uninstall registration.'
-  foreach($name in @('old.exe','new.exe')) { Copy-Item -LiteralPath (Join-Path 'C:\Input' $name) -Destination (Join-Path $work $name) }
+  foreach($name in @('old.exe','new.exe','home-base.exe')) { Copy-Item -LiteralPath (Join-Path 'C:\Input' $name) -Destination (Join-Path $work $name) }
   Check ((Get-FileHash (Join-Path $work 'new.exe')).Hash -eq $ExpectedHash) 'New EXE hash mismatch.'
   Check ((Get-FileHash (Join-Path $work 'old.exe')).Hash -eq 'AF15A0D790589DEB45E91EE2A93EA89B2A579B00FDF40C4490EB378869C042BA') 'Old EXE hash mismatch.'
+  Check ((Get-FileHash (Join-Path $work 'home-base.exe')).Hash -eq '778902B2302245501BA451E4FC55F7B98F66B672A7BFA73495FB7DFE85879C83') 'Home baseline EXE hash mismatch.'
   $chrome = Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application'
   & robocopy.exe 'C:\ChromeSource' $chrome /E /NFL /NDL /NJH /NJS | Out-Null
   Check ($LASTEXITCODE -lt 8) 'Could not copy Chrome program files into Sandbox.'
@@ -127,13 +128,17 @@ try {
   $programs = [Environment]::GetFolderPath('Programs')
   $legacy = @((Join-Path $programs 'Property List Automation.lnk'),
     (Join-Path $programs ($applicationName + '.lnk')),
-    (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Property List Automation.lnk'))
+    (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Property List Automation.lnk'),
+    (Join-Path $programs 'Property List Automation\Property List Automation.lnk'))
   $linkShell = New-Object -ComObject WScript.Shell
   foreach($legacyPath in $legacy) {
+    New-Item -ItemType Directory -Path (Split-Path $legacyPath) -Force | Out-Null
     $shortcut = $linkShell.CreateShortcut($legacyPath)
     $shortcut.TargetPath = Join-Path $app 'START_WINDOWS.bat'
     $shortcut.Save()
   }
+  $keepFile = Join-Path (Split-Path $legacy[3]) 'keep-unrelated.txt'
+  'Unrelated folder content must survive migration.' | Set-Content -LiteralPath $keepFile -Encoding UTF8
   foreach($relative in @('data/chrome_capture.json','data/realpro_chunk_cache.json','exports/fixture.csv','outputs/fixture.txt')) {
     $destination = Join-Path $app $relative
     New-Item -ItemType Directory -Path (Split-Path $destination) -Force | Out-Null
@@ -161,7 +166,15 @@ try {
   foreach($legacyPath in $legacy) { Check (-not (Test-Path -LiteralPath $legacyPath)) 'Matching legacy shortcut survived the upgrade.' }
   $migrationBackups = @(Get-ChildItem -LiteralPath (Join-Path $app 'backups') -Directory -Filter 'shortcut-migration-*')
   $backedUpLinks = @($migrationBackups | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.lnk' })
-  Check ($backedUpLinks.Count -eq 3) 'Legacy shortcuts were not all backed up before removal.'
+  Check ($backedUpLinks.Count -eq 4) 'Legacy shortcuts were not all backed up before removal.'
+  Check (@($backedUpLinks.FullName | Select-Object -Unique).Count -eq 4) 'Legacy link backups collided.'
+  foreach($folder in $migrationBackups) {
+    $entries = Get-Content -LiteralPath (Join-Path $folder.FullName 'migration.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach($entry in $entries) {
+      Check ((Get-FileHash -LiteralPath $entry.backup).Hash -eq $entry.sha256) 'A legacy backup was overwritten by another matching link.'
+    }
+  }
+  Check (Test-Path -LiteralPath $keepFile) 'Unrelated content in the English group was removed.'
   Check ((Get-ItemProperty -LiteralPath $key).DisplayVersion -eq $PreviewVersion) 'Uninstall version not updated.'
   Record '4-single-shortcut-per-location' $links
   Stop-App
@@ -173,6 +186,38 @@ try {
   Check ((Test-Path -LiteralPath $legacy[0]) -and $linkShell.CreateShortcut($legacy[0]).TargetPath -eq $unrelated.TargetPath) 'A nonmatching user shortcut was removed.'
   Equal-Hashes $dataHashes (Data-Hashes) 'Same-version install data'
   Record '4b-matching-legacy-backup-and-nonmatching-shortcut-preservation' @{ backedUpLegacyLinks = $backedUpLinks.Count; nonmatchingShortcutPreserved = $true }
+  $homeBase = Install 'home-base.exe'
+  Check ($homeBase.exitCode -eq 0 -and (Version) -eq '2026.12.01.6') 'Could not reproduce the home-PC .6 baseline.'
+  $homeLegacy = $linkShell.CreateShortcut($legacy[3])
+  $homeLegacy.TargetPath = Join-Path $app 'START_WINDOWS.bat'
+  $homeLegacy.Arguments = ''
+  $homeLegacy.Save()
+  $beforeMenuCount = 0
+  foreach($file in @(Get-ChildItem -LiteralPath $programs -Recurse -File -Filter '*.lnk')) {
+    if ($linkShell.CreateShortcut($file.FullName).TargetPath -eq (Join-Path $app 'START_WINDOWS.bat')) { $beforeMenuCount += 1 }
+  }
+  Check ($beforeMenuCount -eq 2) 'The exact home-PC two-link condition was not reproduced.'
+  $homeUpgrade = Install 'new.exe'
+  Check ($homeUpgrade.exitCode -eq 0 -and (Version) -eq $PreviewVersion) 'Home .6-to-preview EXE upgrade failed.'
+  $homeLinks = App-Links
+  Check (-not (Test-Path -LiteralPath $legacy[3])) 'The observed nested English link survived.'
+  Check (Test-Path -LiteralPath $keepFile) 'English group contents were recursively removed.'
+  Equal-Hashes $dataHashes (Data-Hashes) 'Home baseline upgrade data'
+  Record '4c-home-exact-nested-English-group' @{ baselineVersion = '2026.12.01.6'; beforeStartMenuLinks = $beforeMenuCount; afterStartMenuLinks = $homeLinks.startMenu.Count; legacyLinkRemoved = $true; unrelatedFolderContentsPreserved = $true; dataHashesUnchanged = $true }
+  foreach($mode in @('other-target','custom-arguments')) {
+    $protectedLink = $linkShell.CreateShortcut($legacy[3])
+    $protectedLink.TargetPath = if($mode -eq 'other-target') { Join-Path $env:WINDIR 'System32\notepad.exe' } else { Join-Path $app 'START_WINDOWS.bat' }
+    $protectedLink.Arguments = if($mode -eq 'custom-arguments') { '--keep-fixture' } else { '' }
+    $protectedLink.Save()
+    $repeatInstall = Install 'new.exe'
+    Check ($repeatInstall.exitCode -eq 0) 'Protected-link repeat install failed.'
+    Check (Test-Path -LiteralPath $legacy[3]) 'A protected nested link was removed.'
+    $afterLink = $linkShell.CreateShortcut($legacy[3])
+    Check ($afterLink.TargetPath -eq $protectedLink.TargetPath -and $afterLink.Arguments -eq $protectedLink.Arguments) 'A protected nested link was changed.'
+    Remove-Item -LiteralPath $legacy[3]
+  }
+  Equal-Hashes $dataHashes (Data-Hashes) 'Nested protected-link test data'
+  Record '4d-nested-other-target-and-custom-arguments-preserved' @{ passed = $true }
   $restored = Install 'old.exe'
   Check ($restored.exitCode -eq 0) 'Could not establish old version for failure injection.'
   Equal-Hashes $oldCore (Core-Hashes) 'Old baseline before failure'

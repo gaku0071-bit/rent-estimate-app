@@ -26,6 +26,7 @@ try {
   $desktop = [Environment]::GetFolderPath('Desktop')
   $candidates = @(
     @{ Scope = 'programs'; Path = (Join-Path $programs 'Property List Automation.lnk') },
+    @{ Scope = 'programs-legacy-group'; Path = (Join-Path $programs 'Property List Automation\Property List Automation.lnk'); GuardParent = $true },
     @{ Scope = 'programs'; Path = (Join-Path $programs ($ApplicationName + '.lnk')) },
     @{ Scope = 'desktop'; Path = (Join-Path $desktop 'Property List Automation.lnk') }
   )
@@ -33,6 +34,8 @@ try {
   $matches = @()
   foreach ($candidate in $candidates) {
     if (-not (Test-Path -LiteralPath $candidate.Path -PathType Leaf)) { continue }
+    if ($candidate.ContainsKey('GuardParent') -and
+        ((Get-Item -LiteralPath (Split-Path $candidate.Path)).Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
     $file = Get-Item -LiteralPath $candidate.Path
     if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
     $link = $shell.CreateShortcut($candidate.Path)

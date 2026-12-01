@@ -20,4 +20,7 @@ assert(!/Remove-Item[^\n]*-Recurse/.test(cleanup), 'Shortcut cleanup must not re
 assert(!cleanup.includes('Get-FileHash'), 'NSIS-launched PowerShell must not depend on module-autoloaded hashing commands.');
 assert(cleanup.includes('[Security.Cryptography.SHA256]::Create()'), 'Shortcut backups must still use SHA-256.');
 assert(source.includes('last-shortcut-migration-error.txt'), 'Installer migration failures must retain their diagnostic output.');
+assert(cleanup.includes("Property List Automation\\Property List Automation.lnk"), 'The observed legacy English group must be covered.');
+assert(cleanup.includes("Scope = 'programs-legacy-group'"), 'Grouped and flat English links need distinct backup names.');
+assert(cleanup.includes("ContainsKey('GuardParent')"), 'A reparse-point legacy group must not be traversed.');
 console.log('PASS: extraction guards; checked migration before registration; exact-target/custom-argument protection; verified backup before literal removal.');
