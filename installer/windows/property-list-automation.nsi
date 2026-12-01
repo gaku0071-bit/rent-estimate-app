@@ -15,6 +15,8 @@ RequestExecutionLevel user
 SetCompressor zlib
 ShowInstDetails show
 ShowUninstDetails show
+; Silent NSIS otherwise ignores locked files and can report a mixed install as successful.
+AllowSkipFiles off
 VIProductVersion "${APP_VERSION}"
 VIAddVersionKey /LANG=1041 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1041 "ProductVersion" "${APP_VERSION}"
@@ -63,17 +65,23 @@ Section "本体" SEC_MAIN
   update_preflight_abort:
   Abort
   update_preflight_ok:
+  ; Keep a failure exit code even if NSIS aborts extraction before the next instruction.
+  SetErrorLevel 21
+  ClearErrors
   SetOutPath "$INSTDIR"
   File /r "${SOURCE_ROOT}\*"
+  IfErrors update_install_failed
   CreateDirectory "$INSTDIR\data"
   CreateDirectory "$INSTDIR\exports"
   CreateDirectory "$INSTDIR\outputs"
   WriteUninstaller "$INSTDIR\Uninstall-PropertyListAutomation.exe"
+  IfErrors update_install_failed
 
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\START_WINDOWS.bat"
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\アンインストール.lnk" "$INSTDIR\Uninstall-PropertyListAutomation.exe"
   CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\START_WINDOWS.bat"
+  IfErrors update_install_failed
 
   WriteRegStr HKCU "Software\PropertyListAutomation" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
@@ -83,6 +91,7 @@ Section "本体" SEC_MAIN
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" "$\"$INSTDIR\Uninstall-PropertyListAutomation.exe$\""
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  IfErrors update_install_failed
 
   ; Replace the previous Inno Setup uninstall registration after NSIS is installed.
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\{B1B3B05E-6B0D-4C31-A93D-85E661949C4F}_is1"
@@ -90,6 +99,15 @@ Section "本体" SEC_MAIN
   Delete "$INSTDIR\unins000.dat"
   Delete "$INSTDIR\automation\verify_chrome_policy.mjs"
   Delete "$INSTDIR\docs\chrome_policy_install.md"
+  SetErrorLevel 0
+  Goto update_install_done
+  update_install_failed:
+  SetErrorLevel 21
+  IfSilent update_install_abort
+  MessageBox MB_OK|MB_ICONEXCLAMATION "更新ファイルの書き込みに失敗しました。新旧ファイルが混在している可能性があります。このまま起動せず、ロックを解除してから保存済みの旧版インストーラーで復元してください。"
+  update_install_abort:
+  Abort
+  update_install_done:
 SectionEnd
 
 Section "Uninstall"
