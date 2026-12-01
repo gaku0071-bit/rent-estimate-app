@@ -1,0 +1,31 @@
+{
+  "name": "property-list-automation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node automation/server.mjs",
+    "capture": "node automation/capture.mjs",
+    "capture:2pages": "node automation/capture.mjs --realpro-pages 2 --eseikatsu-pages 2",
+    "verify:basic": "node automation/verify_sample.mjs --all-basic",
+    "verify:sample": "node automation/verify_sample.mjs",
+    "verify:sample-json": "node automation/verify_sample.mjs --json-only",
+    "verify:docs": "node automation/verify_sample.mjs --docs-only",
+    "verify:server": "node automation/verify_sample.mjs --server-only",
+    "verify:update-flow": "node automation/verify_update_flow.mjs",
+    "verify:latest-exports": "python3 automation/verify_latest_exports.py",
+    "verify:rules": "node automation/verify_sample.mjs --rules-only",
+    "verify:env": "node automation/env_check.mjs",
+    "verify:chrome-bridge": "node automation/test_chrome_bridge.mjs",
+    "build:extension-package": "node automation/build_extension_package.mjs",
+    "build:windows-installer-source": "node automation/build_windows_installer_source.mjs",
+    "build:windows-update-bundle": "node automation/build_windows_update_bundle.mjs",
+    "build:release-package": "node automation/build_release_package.mjs",
+    "build:update-server-public": "node automation/build_update_server_public.mjs",
+    "release:finalize-manifest": "node automation/finalize_release_manifest.mjs",
+    "update:set-url": "node automation/set_update_manifest_url.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.44.0"
+  }
+}

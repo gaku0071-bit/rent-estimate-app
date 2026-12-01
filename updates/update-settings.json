@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "manifestUrl": "https://raw.githubusercontent.com/gaku0071-bit/rent-estimate-app/property-list-updates/update-manifest.json",
+  "updatedAt": "2026-08-09T01:39:57.483Z",
+  "notes": "このPCは起動時に指定URLの update-manifest.json を確認します。"
+}

@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>操作ステップ画面プレビュー</title>
+    <link rel="stylesheet" href="./workflow-preview.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" role="img"><path d="M5 18.5V8.2L12 4l7 4.2v10.3h-5.2v-5.1H10v5.1H5Z" /></svg>
+          </span>
+          <div>
+            <h1>物件候補リスト作成</h1>
+            <p>リアプロ検索結果を確認して、いい生活登録用の作業表を作成</p>
+          </div>
+        </div>
+        <div class="topbar-status">
+          <span class="live-dot" aria-hidden="true"></span>
+          <strong id="topbarState">準備確認中</strong>
+        </div>
+      </header>
+
+      <div class="preview-tabs" aria-label="プレビュー状態">
+        <button type="button" data-preview-state="setup" class="is-active">準備</button>
+        <button type="button" data-preview-state="conditions">条件入力</button>
+        <button type="button" data-preview-state="confirm">リアプロ確認</button>
+        <button type="button" data-preview-state="running">取得中</button>
+        <button type="button" data-preview-state="complete">完成</button>
+      </div>
+
+      <div class="workspace">
+        <aside class="step-rail" aria-label="作業ステップ">
+          <ol>
+            <li data-step="setup" class="is-active">
+              <span>1</span>
+              <div><strong>準備</strong><small>ログイン画面を開く</small></div>
+            </li>
+            <li data-step="conditions">
+              <span>2</span>
+              <div><strong>条件入力</strong><small>検索条件を決める</small></div>
+            </li>
+            <li data-step="confirm">
+              <span>3</span>
+              <div><strong>リアプロ確認</strong><small>件数を目視確認</small></div>
+            </li>
+            <li data-step="running">
+              <span>4</span>
+              <div><strong>取得・照合</strong><small>空室と掲載状況を確認</small></div>
+            </li>
+            <li data-step="complete">
+              <span>5</span>
+              <div><strong>CSV完成</strong><small>作業表を開く</small></div>
+            </li>
+          </ol>
+          <div class="last-run">
+            <span>直近の保存</span>
+            <strong>現場用CSV 4件</strong>
+            <small>2026/06/30 08:46</small>
+          </div>
+        </aside>
+
+        <section class="main-panel">
+          <div class="next-action">
+            <div>
+              <span class="eyeline" id="stageLabel">ステップ1 / 準備</span>
+              <h2 id="actionTitle">リアプロといい生活を開きます</h2>
+              <p id="actionText">ログイン済みのChromeで、リアプロのリスト検索といい生活の物件広告一覧を開きます。</p>
+            </div>
+            <div class="action-buttons">
+              <button class="primary-button" id="primaryAction" type="button">リアプロを開く</button>
+              <button class="secondary-button" id="secondaryAction" type="button">いい生活を開く</button>
+            </div>
+          </div>
+
+          <section class="condition-panel" aria-label="今回の検索条件">
+            <div class="section-heading">
+              <h3>今回の条件</h3>
+              <button class="text-button" type="button">条件を編集</button>
+            </div>
+            <div class="condition-grid">
+              <div><span>沿線・駅</span><strong>東西線 琴似〜西18丁目</strong></div>
+              <div><span>間取</span><strong>1LDK / 2LDK</strong></div>
+              <div><span>賃料</span><strong>5万〜9万円</strong></div>
+              <div><span>駅まで</span><strong>徒歩10分以内</strong></div>
+              <div><span>設備</span><strong>BT別 / オートロック</strong></div>
+              <div><span>駐車場</span><strong>空きあり</strong></div>
+            </div>
+          </section>
+
+          <section class="condition-builder" aria-label="検索条件入力">
+            <div class="builder-heading">
+              <div>
+                <span class="eyeline">検索条件</span>
+                <h3>リアプロへ反映する条件を選びます</h3>
+              </div>
+              <div class="preset-actions">
+                <button class="text-button is-selected" type="button">前回の条件</button>
+                <button class="text-button" type="button">この条件を保存</button>
+              </div>
+            </div>
+
+            <div class="builder-layout">
+              <aside class="preset-list" aria-label="よく使う条件">
+                <h4>よく使う条件</h4>
+                <div class="preset-flow">
+                  <strong>出てくる流れ</strong>
+                  <span>前回使った条件 → 保存した条件 → 使用回数が多い条件</span>
+                </div>
+                <button class="preset-card is-active" type="button">
+                  <strong>東西線 1LDK/2LDK</strong>
+                  <span>琴似〜西18丁目 / 5〜9万円</span>
+                </button>
+                <button class="preset-card" type="button">
+                  <strong>単身向け 駅近</strong>
+                  <span>1DK/1LDK / 徒歩7分以内</span>
+                </button>
+                <button class="preset-card" type="button">
+                  <strong>駐車場あり</strong>
+                  <span>2LDK以上 / 駐車場空きあり</span>
+                </button>
+              </aside>
+
+              <div class="condition-form">
+                <section class="form-block form-block-wide">
+                  <div class="form-block-title">
+                    <h4>沿線・駅</h4>
+                    <button class="mini-button" type="button">この路線の駅を全て選択</button>
+                  </div>
+                  <div class="route-selector">
+                    <label class="check-tile route-tile route-line"><input type="checkbox" value="地下南北線" />地下南北線</label>
+                    <label class="check-tile route-tile route-line"><input type="checkbox" value="地下東西線" checked />地下東西線</label>
+                    <label class="check-tile route-tile route-line"><input type="checkbox" value="地下東豊線" />地下東豊線</label>
+                    <label class="check-tile route-tile route-line"><input type="checkbox" value="札幌市電" />札幌市電</label>
+                    <label class="check-tile route-tile route-line"><input type="checkbox" value="JR函館本線" />JR函館本線</label>
+                    <label class="check-tile route-tile route-line"><input type="checkbox" value="JR千歳線" />JR千歳線</label>
+                    <label class="check-tile route-tile route-line"><input type="checkbox" value="JR札沼線" />JR札沼線</label>
+                  </div>
+                  <span class="route-note">路線を選ぶと、その路線の札幌市内駅候補が表示されます。</span>
+                  <div class="station-picker" id="stationPicker"></div>
+                </section>
+
+                <section class="form-block">
+                  <h4>間取</h4>
+                  <div class="pill-grid compact">
+                    <label class="check-pill"><input type="checkbox" />1R</label>
+                    <label class="check-pill"><input type="checkbox" />1K</label>
+                    <label class="check-pill"><input type="checkbox" />1DK</label>
+                    <label class="check-pill"><input type="checkbox" checked />1LDK</label>
+                    <label class="check-pill"><input type="checkbox" checked />2LDK</label>
+                    <label class="check-pill"><input type="checkbox" />3LDK〜</label>
+                  </div>
+                </section>
+
+                <section class="form-block">
+                  <h4>賃料</h4>
+                  <div class="range-row">
+                    <label><span>下限</span><input value="5.0" inputmode="decimal" />万円</label>
+                    <i></i>
+                    <label><span>上限</span><input value="9.0" inputmode="decimal" />万円</label>
+                  </div>
+                </section>
+
+                <section class="form-block">
+                  <h4>駅まで</h4>
+                  <div class="access-row">
+                    <div class="segmented">
+                      <button class="is-selected" type="button">徒歩</button>
+                      <button type="button">バス</button>
+                      <button type="button">車</button>
+                    </div>
+                    <label class="minute-input"><input value="10" inputmode="numeric" />分以内</label>
+                  </div>
+                </section>
+
+                <section class="form-block">
+                  <h4>設備</h4>
+                  <div class="pill-grid">
+                    <label class="check-pill"><input type="checkbox" checked />バス・トイレ別</label>
+                    <label class="check-pill"><input type="checkbox" checked />オートロック</label>
+                    <label class="check-pill"><input type="checkbox" />エアコン</label>
+                    <label class="check-pill"><input type="checkbox" />インターネット無料</label>
+                    <label class="check-pill"><input type="checkbox" />宅配BOX</label>
+                  </div>
+                </section>
+
+                <section class="form-block">
+                  <h4>駐車場</h4>
+                  <div class="pill-grid">
+                    <label class="check-pill"><input type="checkbox" checked />空きあり</label>
+                    <label class="check-pill"><input type="checkbox" />近隣あり</label>
+                  </div>
+                </section>
+              </div>
+
+              <aside class="condition-output" aria-label="選択中の条件">
+                <h4>選択中の条件</h4>
+                <div class="selected-chips" id="selectedConditionChips">
+                  <span>地下東西線</span>
+                  <span>琴似〜西18丁目</span>
+                  <span>1LDK / 2LDK</span>
+                  <span>5〜9万円</span>
+                  <span>徒歩10分以内</span>
+                  <span>BT別</span>
+                  <span>オートロック</span>
+                  <span>駐車場空きあり</span>
+                </div>
+                <div class="rule-box">
+                  <strong>リアプロへ反映</strong>
+                  <p>沿線・駅、間取、賃料、徒歩分数、設備、駐車場</p>
+                </div>
+                <div class="rule-box muted">
+                  <strong>取得後に自動判定</strong>
+                  <p>WEB広告掲載、電子入居申込、商談中・審査中、いい生活掲載状況</p>
+                </div>
+                <button class="primary-button wide" type="button">リアプロへ条件反映</button>
+              </aside>
+            </div>
+          </section>
+
+          <section class="progress-panel" id="progressPanel" aria-label="取得進行状況">
+            <div class="progress-top">
+              <div>
+                <span id="progressState">待機中</span>
+                <h3 id="progressTitle">取得開始前</h3>
+              </div>
+              <div class="time-box">
+                <span>残り目安</span>
+                <strong id="remainingTime">-</strong>
+              </div>
+            </div>
+            <div class="progress-track"><span id="progressBar"></span></div>
+            <div class="metric-row">
+              <div><span>リアプロ件数</span><strong id="metricRealpro">未確認</strong></div>
+              <div><span>判定済み</span><strong id="metricJudged">0 / 0</strong></div>
+              <div><span>候補見込み</span><strong id="metricCandidates">0件</strong></div>
+              <div><span>いい生活</span><strong id="metricESeikatsu">全件待ち</strong></div>
+            </div>
+            <p id="progressMessage">準備が終わると、ここに取得中の進み具合が表示されます。</p>
+          </section>
+
+          <section class="result-panel" aria-label="候補結果">
+            <div class="section-heading">
+              <h3>候補結果</h3>
+              <button class="text-button" type="button">現場用CSVを開く</button>
+            </div>
+            <div class="result-summary">
+              <div><span>作業対象</span><strong id="workCount">-</strong><small>件</small></div>
+              <div><span>確認が必要</span><strong id="reviewCount">-</strong><small>件</small></div>
+              <div><span>対象外</span><strong id="excludedCount">-</strong><small>件</small></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>作業</th>
+                    <th>建物・号室</th>
+                    <th>条件</th>
+                    <th>判定</th>
+                  </tr>
+                </thead>
+                <tbody id="candidateRows">
+                  <tr>
+                    <td colspan="4" class="empty-row">候補作成後に表示されます</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <aside class="side-panel">
+          <section class="readiness-card">
+            <h3>準備状況</h3>
+            <ul class="check-list">
+              <li id="checkRealpro"><span></span><strong>リアプロ</strong><small>未確認</small></li>
+              <li id="checkESeikatsu"><span></span><strong>いい生活</strong><small>未確認</small></li>
+              <li id="checkConditions"><span></span><strong>検索条件</strong><small>未反映</small></li>
+              <li id="checkCount"><span></span><strong>件数確認</strong><small>未確認</small></li>
+            </ul>
+          </section>
+
+          <section class="notice-card">
+            <h3>確認ポイント</h3>
+            <div class="notice-list" id="noticeList">
+              <p>リアプロといい生活を開いてから準備確認に進みます。</p>
+            </div>
+          </section>
+
+          <section class="csv-card">
+            <h3>作業表CSV</h3>
+            <div class="csv-state" id="csvState">
+              <strong>未作成</strong>
+              <span>候補完成後に保存できます</span>
+            </div>
+            <button class="secondary-button wide" type="button">保存先を開く</button>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <script src="./workflow-preview.js"></script>
+  </body>
+</html>

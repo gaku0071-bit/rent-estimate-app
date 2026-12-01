@@ -1,0 +1,974 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>物件候補リスト作成システム</title>
+    <script>
+      if (location.protocol === "file:") {
+        location.replace("http://127.0.0.1:8765/index.html?v=file_redirect_" + Date.now());
+      }
+    </script>
+    <link rel="stylesheet" href="./styles.css?v=20260928-step-flow1" />
+  </head>
+  <body class="practical-mode">
+    <main class="app-shell">
+      <section class="ops-dashboard" id="opsDashboard">
+        <header class="ops-topbar">
+          <div class="ops-brand">
+            <span class="ops-brand-mark" aria-hidden="true">⌂</span>
+            <div>
+              <h1>物件候補リスト作成</h1>
+              <p>リアプロ検索結果を確認して、いい生活登録用の作業表を作成</p>
+            </div>
+          </div>
+          <div class="ops-topbar-status">
+            <span class="ops-live-dot" aria-hidden="true"></span>
+            <strong id="opsTopbarState">準備確認中</strong>
+            <button class="update-status-button" id="updateStatusButton" type="button" hidden>アップデートあり</button>
+          </div>
+        </header>
+
+        <div class="ops-tabs" aria-label="現在の工程">
+          <span class="is-active" data-ops-jump="setup" role="button" tabindex="0">準備</span>
+          <span data-ops-jump="conditions" role="button" tabindex="0">条件入力</span>
+          <span data-ops-jump="confirm" role="button" tabindex="0">リアプロ確認</span>
+          <span data-ops-jump="running" role="button" tabindex="0">取得中</span>
+          <span data-ops-jump="complete" role="button" tabindex="0">完成</span>
+        </div>
+
+        <div class="ops-workspace">
+          <aside class="ops-step-rail" aria-label="作業ステップ">
+            <ol>
+              <li class="is-active" id="opsStepSetup" data-ops-jump="setup" role="button" tabindex="0"><span>1</span><div><strong>準備</strong><small>ログイン画面を開く</small></div></li>
+              <li id="opsStepConditions" data-ops-jump="conditions" role="button" tabindex="0"><span>2</span><div><strong>条件入力</strong><small>検索条件を決める</small></div></li>
+              <li id="opsStepConfirm" data-ops-jump="confirm" role="button" tabindex="0"><span>3</span><div><strong>リアプロ確認</strong><small>件数を目視確認</small></div></li>
+              <li id="opsStepRunning" data-ops-jump="running" role="button" tabindex="0"><span>4</span><div><strong>取得・照合</strong><small>空室と掲載状況を確認</small></div></li>
+              <li id="opsStepComplete" data-ops-jump="complete" role="button" tabindex="0"><span>5</span><div><strong>候補確認</strong><small>登録候補を見る</small></div></li>
+            </ol>
+            <div class="ops-last-run">
+              <span>候補状況</span>
+              <strong id="opsLastRunTitle">未取得</strong>
+              <small id="opsLastRunDate">取得後に表示</small>
+            </div>
+          </aside>
+
+          <section class="ops-main-panel">
+            <div class="ops-next-action">
+              <div>
+                <span class="ops-eyeline" id="opsStageLabel">ステップ1 / 準備</span>
+                <h2 id="opsActionTitle">リアプロといい生活を開きます</h2>
+                <p id="opsActionText">ログイン済みのChromeで、リアプロのリスト検索といい生活の物件広告一覧を開きます。</p>
+              </div>
+            </div>
+
+            <section class="ops-command-panel" aria-label="操作ボタン">
+              <div class="ops-section-heading">
+                <div>
+                <h3 id="opsCommandTitle">この画面で行う操作</h3>
+                  <p id="opsCommandText">表示されている操作を終えると、次の画面へ進みます。</p>
+                </div>
+                <button class="ops-secondary-button subtle" id="opsResetWorkflow" type="button">リセット</button>
+              </div>
+              <div class="ops-run-actions">
+                <button class="ops-secondary-button" id="opsCheckTabs" type="button">Chromeタブを確認</button>
+                <section class="ops-page-selector" aria-label="リアプロ全ページ取得">
+                  <div class="ops-page-selector-heading">
+                    <div>
+                      <span>リアプロ取得範囲</span>
+                      <strong id="opsCaptureRangeSummary">検索結果の全ページを自動取得</strong>
+                    </div>
+                    <div class="ops-search-total-pages" id="opsSearchTotalPages">
+                      <span>検索結果</span>
+                      <strong>総ページ数 未確認</strong>
+                    </div>
+                  </div>
+                  <div class="ops-page-selector-body" style="display: none" aria-hidden="true">
+                    <label class="ops-page-field compact">
+                      <span>開始ページ</span>
+                      <input id="realproStartPage" type="number" min="1" max="10000" value="1" inputmode="numeric" />
+                    </label>
+                    <span class="ops-page-range-separator" aria-hidden="true">〜</span>
+                    <label class="ops-page-field compact">
+                      <span>終了ページ</span>
+                      <input id="realproEndPage" type="number" min="1" max="10000" value="2" inputmode="numeric" />
+                    </label>
+                    <label class="ops-page-field compact readonly">
+                      <span>指定ページ数</span>
+                      <input id="opsRealproCapturePages" type="number" min="1" max="200" value="2" inputmode="numeric" readonly />
+                      <small>ページ分</small>
+                    </label>
+                    <button class="ops-secondary-button ops-set-all-pages" id="opsSetFullRealproPages" type="button" hidden>未取得をすべて指定</button>
+                  </div>
+                  <p class="ops-page-selector-note" id="opsCaptureRangeNote">検索後に総ページ数と取得状況を表示します。</p>
+                </section>
+                <button class="ops-primary-button" id="opsApplyConditions" type="button">条件を反映してリアプロ検索</button>
+                <button class="ops-primary-button" id="opsRunCapture" type="button">候補作成を開始</button>
+                <button class="ops-secondary-button" id="retryESeikatsuReview" type="button">いい生活を再検索</button>
+                <button class="ops-secondary-button" id="opsOpenCandidates" type="button">候補一覧を見る</button>
+                <button class="ops-secondary-button" id="opsSaveCsv" type="button">CSVを保存</button>
+                <button class="ops-secondary-button" id="opsOpenLatestPractical" type="button">現場用CSVを開く</button>
+              </div>
+            </section>
+
+            <section class="ops-condition-panel" aria-label="今回の検索条件">
+              <div class="ops-section-heading">
+                <h3>今回の条件</h3>
+                <button class="ops-text-button" id="opsEditConditions" type="button">条件を編集</button>
+              </div>
+              <div class="ops-condition-grid">
+                <div><span>沿線・駅</span><strong id="opsLineSummary">東西線 琴似〜西18丁目</strong></div>
+                <div><span>間取</span><strong id="opsLayoutSummary">1LDK / 2LDK</strong></div>
+                <div><span>賃料</span><strong id="opsRentSummary">5万〜9万円</strong></div>
+                <div><span>駅まで</span><strong id="opsAccessSummary">徒歩10分以内</strong></div>
+                <div><span>設備</span><strong id="opsEquipmentSummary">BT別 / オートロック</strong></div>
+                <div><span>駐車場</span><strong id="opsParkingSummary">空きあり</strong></div>
+              </div>
+            </section>
+
+            <section class="ops-progress-panel" aria-label="取得進行状況">
+              <div class="ops-progress-top">
+                <div>
+                  <span id="opsProgressState">待機中</span>
+                  <h3 id="opsProgressTitle">取得開始前</h3>
+                </div>
+                <div class="ops-time-box">
+                  <span id="opsTimeLabel">完了状況</span>
+                  <strong id="opsRemainingTime">-</strong>
+                </div>
+              </div>
+              <div class="ops-progress-track"><span id="opsProgressBar"></span></div>
+              <div class="ops-metric-row">
+                <div><span>取得ページ</span><strong id="opsMetricPages">未確認</strong></div>
+                <div><span>取得した号室</span><strong id="opsMetricRealpro">未確認</strong></div>
+                <div><span>詳細確認</span><strong id="opsMetricJudged">0 / 0</strong></div>
+                <div><span>作業候補</span><strong id="opsMetricCandidates">0件</strong></div>
+                <div><span>いい生活照合</span><strong id="opsMetricESeikatsu">確認中</strong></div>
+              </div>
+              <p class="ops-metric-note">「取得した号室」はリアプロ検索結果から読み取った号室数です。登録できる件数ではありません。登録・差替に進む件数は「作業候補」です。</p>
+              <div class="ops-live-detail-grid" aria-label="現在の処理内容">
+                <div><span>今の処理</span><strong id="opsCurrentOperation">待機中</strong></div>
+                <div><span>取得位置</span><strong id="opsCurrentPosition">-</strong></div>
+                <div><span>確認内容</span><strong id="opsCurrentCheck">-</strong></div>
+                <div><span>最終更新</span><strong id="opsProgressUpdatedAt">-</strong></div>
+              </div>
+              <p id="opsProgressMessage">準備が終わると、ここに取得中の進み具合が表示されます。</p>
+              <div class="ops-recovery-panel" id="opsRecoveryPanel" hidden>
+                <div>
+                  <span id="opsRecoveryState">停止しています</span>
+                  <strong id="opsRecoverySummary">取得済みデータを確認しています</strong>
+                  <small id="opsRecoveryCause">停止原因を確認しています</small>
+                </div>
+                <button class="ops-primary-button" id="opsRecoveryButton" type="button">原因を確認して続きから再開</button>
+              </div>
+            </section>
+
+            <section class="ops-result-panel" id="opsResultPanel" aria-label="候補結果">
+              <div class="ops-section-heading">
+                <h3>候補結果</h3>
+                <span class="ops-result-hint">候補一覧はボタンで切り替えて表示します</span>
+              </div>
+              <div class="ops-result-summary">
+                <div><span>作業対象</span><strong id="opsWorkCount">-</strong><small>件</small></div>
+                <div><span>確認が必要</span><strong id="opsReviewCount">-</strong><small>件</small></div>
+                <div><span>対象外</span><strong id="opsExcludedCount">-</strong><small>件</small></div>
+              </div>
+              <div class="ops-candidate-preview" id="opsCandidatePreview">
+                候補作成後、ここに作業候補の建物・号室を表示します。
+              </div>
+            </section>
+          </section>
+
+          <aside class="ops-side-panel">
+            <section>
+              <h3>準備状況</h3>
+              <ul class="ops-check-list">
+                <li id="opsCheckRealpro"><span></span><strong>リアプロ</strong><small>未確認</small></li>
+                <li id="opsCheckESeikatsu"><span></span><strong>いい生活</strong><small>未確認</small></li>
+                <li id="opsCheckConditions"><span></span><strong>検索条件</strong><small>未反映</small></li>
+                <li id="opsCheckCount"><span></span><strong>件数確認</strong><small>未確認</small></li>
+              </ul>
+              <div class="ops-tab-targets" id="opsTabTargets" aria-label="取得に使うChromeタブ">
+                <div class="ops-tab-target" id="opsRealproTabTarget">
+                  <span>リアプロで使うタブ</span>
+                  <strong>未確認</strong>
+                  <small>リスト検索結果を確認します</small>
+                </div>
+                <div class="ops-tab-target" id="opsESeikatsuTabTarget">
+                  <span>いい生活で使うタブ</span>
+                  <strong>未確認</strong>
+                  <small>物件広告一覧を確認します</small>
+                </div>
+              </div>
+              <p class="ops-side-note">タブ確認は上の「操作はここから」で行います。</p>
+            </section>
+            <section>
+              <h3>止まったとき</h3>
+              <ul class="ops-error-guide">
+                <li><strong>リアプロなし</strong><span>リスト検索結果の一覧画面を開いてからChromeタブを確認</span></li>
+                <li><strong>いい生活なし</strong><span>rent.e-bukken.app の物件広告一覧を開く</span></li>
+                <li><strong>候補0件</strong><span>条件、除外理由、取得ページ数、いい生活全件取得を確認</span></li>
+                <li><strong>詳細未確認</strong><span>詳細未確認CSVを見て原因確認後、詳細のみ再取得</span></li>
+              </ul>
+            </section>
+            <section class="maintenance-inline">
+              <h3>作業表CSV</h3>
+              <div class="ops-csv-state">
+                <strong id="opsCsvState">未作成</strong>
+                <span id="opsCsvText">候補完成後に保存できます</span>
+              </div>
+              <p class="ops-side-note">CSV保存と現場用CSVの確認も上の操作エリアから行います。</p>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <header class="app-header production-header">
+        <div class="product-title">
+          <span class="product-mark" aria-hidden="true"><i></i><i></i></span>
+          <div>
+            <h1>物件候補リスト</h1>
+            <p>検索条件を決めて、リアプロ空室からいい生活への登録候補を作成</p>
+          </div>
+        </div>
+        <span class="system-state">システム正常</span>
+      </header>
+      <section class="server-url-strip" aria-label="現在の起動URL">
+        <span><strong>起動URL</strong> <span id="currentServerUrl">確認中</span></span>
+        <span class="server-url-state" id="serverUrlState">未確認</span>
+        <span class="server-url-actions">
+          <button class="text-button" id="reloadCurrentPage" type="button">再読み込み</button>
+          <button class="text-button" id="copyCurrentServerUrl" type="button">コピー</button>
+        </span>
+      </section>
+      <div class="runtime-notice" id="runtimeNotice" hidden></div>
+      <section class="connection-band" id="connectionBand" aria-label="サービス接続状況">
+        <article class="service-status">
+          <span class="service-mark realpro-mark">R</span>
+          <div><strong>リアプロ</strong><span>検索結果一覧を確認</span></div>
+          <span class="service-state" id="realproServiceState">未確認</span>
+          <button type="button" data-open-url="https://www.realnetpro.com/">開く</button>
+        </article>
+        <span class="connection-line"></span>
+        <article class="service-status">
+          <span class="service-mark eseikatsu-mark">い</span>
+          <div><strong>いい生活</strong><span>物件広告一覧を確認</span></div>
+          <span class="service-state" id="eSeikatsuServiceState">未確認</span>
+          <button type="button" data-open-url="https://rent.e-bukken.app/login">開く</button>
+        </article>
+      </section>
+
+      <section class="loop-test-panel" aria-label="PC接続診断とループテスト">
+        <div class="loop-test-heading">
+          <div>
+            <span class="ops-eyeline">導入・起動・取得の確認</span>
+            <h2>PC接続診断 / ループテスト</h2>
+            <p>専用Chrome、リアプロ、いい生活、キャッシュの状態を確認します。未確認項目は合格扱いにしません。</p>
+          </div>
+          <button class="ops-secondary-button" id="runLoopTest" type="button">診断を実行</button>
+        </div>
+        <div class="loop-test-status" id="loopTestStatus" hidden></div>
+      </section>
+
+      <section class="workflow-surface" id="workflowSurface">
+        <div class="workflow-monitor" id="workflowMonitor" data-state="ready">
+          <div class="workflow-monitor-main">
+            <div>
+              <span class="workflow-monitor-label">現在の状況</span>
+              <h2 id="workflowCurrentTitle">検索条件を決める</h2>
+              <p id="workflowCurrentText">沿線・駅、間取、賃料、設備を選び、リアプロへ反映して件数を確認してから取得します。</p>
+            </div>
+            <div class="workflow-next-action">
+              <span>次にやること</span>
+              <strong id="workflowNextAction">条件を入力</strong>
+            </div>
+          </div>
+          <ol class="workflow-stage-list" aria-label="作成工程">
+            <li id="workflowStagePrepare" data-stage="prepare" data-state="active"><b>1</b><span>条件入力</span></li>
+            <li id="workflowStageList" data-stage="list"><b>2</b><span>リアプロ取得</span></li>
+            <li id="workflowStageDetails" data-stage="details"><b>3</b><span>広告・申込確認</span></li>
+            <li id="workflowStageCompare" data-stage="compare"><b>4</b><span>いい生活照合</span></li>
+            <li id="workflowStageCandidates" data-stage="candidates"><b>5</b><span>作業表作成</span></li>
+            <li id="workflowStageDone" data-stage="done"><b>6</b><span>CSV保存</span></li>
+          </ol>
+        </div>
+        <div class="workflow-ready" id="workflowReady">
+          <div class="ready-symbol"><span></span></div>
+          <h2>最初に検索条件を決めます</h2>
+          <p>条件を選んでリアプロへ反映し、リアプロ側の件数を見てから取得を開始します。</p>
+          <div class="workflow-ready-actions">
+            <a class="button primary workflow-primary" href="#conditionBuilder">条件入力へ進む</a>
+            <button class="button secondary workflow-primary" id="checkChromeTabs" type="button">Chrome準備を確認</button>
+          </div>
+          <div class="ready-steps" aria-label="準備手順">
+            <span><b>1</b>条件入力</span><i></i>
+            <span><b>2</b>リアプロ反映</span><i></i>
+            <span><b>3</b>件数確認</span><i></i>
+            <span><b>4</b>取得・候補作成</span>
+          </div>
+        </div>
+        <div class="workflow-running" id="workflowRunning" hidden>
+          <div class="workflow-running-heading">
+            <div><span>候補リストを作成中</span><h2 id="workflowRunningTitle">リアプロの部屋情報を取得しています</h2></div>
+            <div class="workflow-elapsed"><span>経過時間</span><strong id="workflowElapsedTime">0:00</strong></div>
+          </div>
+          <div class="workflow-progress"><span id="workflowProgressBar"></span></div>
+          <div class="running-metrics">
+            <div><span>取得ページ</span><strong id="workflowPageProgress">0 / 0</strong></div>
+            <div><span>取得済み</span><strong id="workflowRoomProgress">0戸</strong></div>
+            <div><span>判定済み</span><strong id="workflowJudgedProgress">0戸</strong></div>
+            <div><span>候補見込み</span><strong id="workflowCandidateProgress">0件</strong></div>
+            <div><span>残り目安</span><strong id="workflowRemainingTime">計算中</strong></div>
+          </div>
+          <div class="scan-stage"><div class="scan-buildings"><i></i><i></i><i></i><i></i><i></i><b></b></div><span></span></div>
+          <p id="workflowRunningMessage">Chromeタブを確認しています...</p>
+        </div>
+        <div class="workflow-complete" id="workflowComplete" hidden>
+          <div class="complete-heading"><span>✓</span><div><h2 id="workflowCompleteTitle">候補リストが完成しました</h2><p id="workflowCompleteText">結果を確認してください。</p></div></div>
+          <div class="workflow-metrics">
+            <div><span>登録作業</span><strong id="workflowWorkCount">0</strong><small>件</small></div>
+            <div><span>確認が必要</span><strong id="workflowReviewCount">0</strong><small>件</small></div>
+            <div><span>対象外</span><strong id="workflowExcludedCount">0</strong><small>件</small></div>
+            <div><span>未確認</span><strong id="workflowUnknownCount">0</strong><small>件</small></div>
+          </div>
+          <div class="workflow-actions">
+            <a class="button secondary" href="#conditionBuilder">条件を変える</a>
+            <a class="button primary" href="#candidateResults">候補を見る</a>
+            <button class="button secondary" type="button" id="workflowSaveCsv">CSVを保存</button>
+          </div>
+        </div>
+        <div class="workflow-controls">
+          <input id="realproCapturePages" type="number" min="1" max="200" value="2" inputmode="numeric" hidden />
+          <button class="button primary" id="runChromeCapture" type="button">リアプロを取得して候補作成</button>
+        </div>
+        <p class="capture-hint">リアプロで件数確認後、専用Chromeのタブから取得します。拡張機能の登録や再読み込みは不要です。</p>
+        <p class="readiness-status" id="readinessStatus">準備を確認してください。</p>
+        <div class="chrome-tab-status" id="chromeTabStatus" hidden></div>
+        <div class="import-status" id="importStatus">まだ候補リストを作成していません。</div>
+        <details class="manual-checks">
+          <summary>ログイン状態を手動で確認</summary>
+          <div class="manual-check-grid login-panel">
+            <label><input type="checkbox" id="realproLoggedIn" /> リアプロにログイン済み</label>
+            <label><input type="checkbox" id="eSeikatsuLoggedIn" /> いい生活にログイン済み</label>
+            <label><input type="checkbox" id="eSeikatsuListingOpen" /> いい生活の物件一覧/広告画面を開いている</label>
+          </div>
+          <p class="note">タブ確認で自動更新されます。認識できない場合だけ手動で確認してください。いい生活は rent.e-bukken.app の物件一覧/広告画面を対象にします。</p>
+        </details>
+      </section>
+
+      <div class="maintenance-mode-banner" role="status">
+        <strong>保守モード</strong>
+        <span>このMacでメンテナンス・検証を行う時だけ表示しています。通常利用では詳細機能を隠します。</span>
+      </div>
+
+      <section class="scope-banner compact-scope maintenance-surface" aria-label="システム範囲">
+        <strong>自動登録なし</strong>
+        <span>候補リストと作業メモまで作成します。登録・差替・掲載変更は内容を確認して人が行います。</span>
+      </section>
+
+      <section class="panel extension-panel maintenance-surface" aria-label="専用Chrome接続の状態">
+        <div class="panel-title-row">
+          <div>
+            <h2>専用Chrome接続の状態</h2>
+            <p>普段は操作不要です。取得ボタンを押すと専用Chromeを自動確認します。</p>
+          </div>
+          <span class="extension-auto-badge">自動確認</span>
+        </div>
+        <p class="note" id="extensionStatusText">取得ボタンを押すと、専用Chromeの接続状態を自動確認します。</p>
+        <div class="extension-status-grid">
+          <div>
+            <span>前回の拡張送信</span>
+            <strong id="extensionCaptureState">未確認</strong>
+          </div>
+          <div>
+            <span>現在の読込データ</span>
+            <strong id="extensionLatestState">未確認</strong>
+          </div>
+        </div>
+        <details class="extension-tools">
+          <summary>旧拡張機能の確認・通常は使用しません</summary>
+          <div class="inline-actions extension-tool-actions">
+            <button class="button secondary" id="checkExtensionStatus" type="button">旧方式を確認</button>
+            <button class="button primary" id="loadExtensionCapture" type="button">旧方式の結果を読み込み</button>
+          </div>
+          <div class="extension-flow" aria-label="拡張取得の流れ">
+            <span>1 リアプロ一覧</span>
+            <span>2 取得ボタン</span>
+            <span>3 拡張が裏で取得</span>
+            <span>4 自動で結果反映</span>
+          </div>
+        </details>
+      </section>
+
+      <section class="panel condition-builder-panel" id="conditionBuilder">
+        <div class="condition-builder-header">
+          <div>
+            <span class="section-kicker">ステップ2 / 条件入力</span>
+            <h2>検索条件を決めてリアプロへ反映</h2>
+            <p>システムで条件を選び、リアプロ画面で件数を目視確認してから取得します。</p>
+          </div>
+          <div class="condition-main-actions">
+            <button class="button secondary" id="closeConditionBuilder" type="button">条件編集を閉じる</button>
+            <button class="button secondary" id="applyRealproConditionsMain" type="button">リアプロへ条件反映</button>
+            <button class="button primary" id="applyRealproConditionsAndSearchMain" type="button">反映してリアプロ検索</button>
+          </div>
+        </div>
+        <form id="searchForm" class="search-form main-condition-form">
+          <div class="filter-block preset-block">
+            <div class="filter-title-row">
+              <h3>よく使う条件</h3>
+            </div>
+            <div class="preset-flow-note">
+              <strong>出てくる流れ</strong>
+              <span>前回使った条件 → 保存した条件 → 使用回数が多い条件</span>
+            </div>
+            <div class="preset-controls">
+              <label>
+                呼び出し
+                <select id="searchPresetSelect">
+                  <option value="">保存済み条件なし</option>
+                </select>
+              </label>
+              <label>
+                プリセット名
+                <input id="searchPresetName" type="text" placeholder="例: 南北線 1LDK 7万円以下" />
+              </label>
+              <button class="button secondary" id="loadSearchPreset" type="button">呼び出し</button>
+              <button class="button secondary" id="saveSearchPreset" type="button">保存</button>
+              <button class="button secondary" id="deleteSearchPreset" type="button">削除</button>
+            </div>
+            <p class="note" id="searchPresetStatus">よく使う検索条件を保存できます。</p>
+          </div>
+
+          <div class="filter-block">
+            <div class="filter-title-row">
+              <h3>沿線・駅</h3>
+              <button class="text-button" type="button" data-clear-group="railway">クリア</button>
+            </div>
+            <div class="choice-grid compact" data-group="railway" id="lineChoices"></div>
+            <div class="station-list" id="stationChoices" data-group="railway"></div>
+            <p class="empty-stations" id="emptyStations">路線にチェックを入れると、その路線の駅候補が表示されます。</p>
+          </div>
+
+          <div class="filter-block">
+            <div class="filter-title-row">
+              <h3>賃料</h3>
+              <label class="inline-check"><input name="includeManagementFee" type="checkbox" /> 管理費・共益費含む</label>
+            </div>
+            <div class="range-row">
+              <label>
+                下限
+                <select name="rentMin">
+                  <option value="">下限なし</option>
+                  <option value="30000">30,000円</option>
+                  <option value="35000">35,000円</option>
+                  <option value="40000">40,000円</option>
+                  <option value="45000">45,000円</option>
+                  <option value="50000">50,000円</option>
+                  <option value="55000">55,000円</option>
+                  <option value="60000">60,000円</option>
+                  <option value="65000">65,000円</option>
+                  <option value="70000">70,000円</option>
+                  <option value="75000">75,000円</option>
+                  <option value="80000">80,000円</option>
+                  <option value="85000">85,000円</option>
+                  <option value="90000">90,000円</option>
+                </select>
+              </label>
+              <span>〜</span>
+              <label>
+                上限
+                <select name="rentMax">
+                  <option value="">上限なし</option>
+                  <option value="40000">40,000円</option>
+                  <option value="45000">45,000円</option>
+                  <option value="50000">50,000円</option>
+                  <option value="55000">55,000円</option>
+                  <option value="60000">60,000円</option>
+                  <option value="65000">65,000円</option>
+                  <option value="70000">70,000円</option>
+                  <option value="75000">75,000円</option>
+                  <option value="80000">80,000円</option>
+                  <option value="85000">85,000円</option>
+                  <option value="90000">90,000円</option>
+                  <option value="95000">95,000円</option>
+                  <option value="100000">100,000円</option>
+                  <option value="105000">105,000円</option>
+                  <option value="110000">110,000円</option>
+                  <option value="115000">115,000円</option>
+                  <option value="120000">120,000円</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="filter-block">
+            <div class="filter-title-row">
+              <h3>間取</h3>
+              <button class="text-button" type="button" data-clear-group="layout">クリア</button>
+            </div>
+            <div class="choice-grid layout-grid" data-group="layout">
+              <label><input type="checkbox" name="layout" value="ワンルーム" /> ワンルーム</label>
+              <label><input type="checkbox" name="layout" value="1K" /> 1K</label>
+              <label><input type="checkbox" name="layout" value="1DK" /> 1DK</label>
+              <label><input type="checkbox" name="layout" value="1LDK" /> 1LDK</label>
+              <label><input type="checkbox" name="layout" value="2K" /> 2K</label>
+              <label><input type="checkbox" name="layout" value="2DK" /> 2DK</label>
+              <label><input type="checkbox" name="layout" value="2LDK" /> 2LDK</label>
+              <label><input type="checkbox" name="layout" value="3LDK〜" /> 3LDK〜</label>
+              <label><input type="checkbox" name="layout" value="戸建" /> 戸建</label>
+            </div>
+          </div>
+
+          <div class="filter-block">
+            <div class="filter-title-row">
+              <h3>その他条件</h3>
+            </div>
+            <div class="sub-filter-grid">
+              <label>
+                築年数
+                <select name="buildingAge">
+                  <option value="">指定なし</option>
+                  <option value="1">1年以内</option>
+                  <option value="3">3年以内</option>
+                  <option value="5">5年以内</option>
+                  <option value="7">7年以内</option>
+                  <option value="10">10年以内</option>
+                  <option value="15">15年以内</option>
+                  <option value="20">20年以内</option>
+                  <option value="25">25年以内</option>
+                  <option value="30">30年以内</option>
+                  <option value="35">35年以内</option>
+                  <option value="40">40年以内</option>
+                  <option value="45">45年以内</option>
+                  <option value="50">50年以内</option>
+                </select>
+              </label>
+              <label>
+                更新日
+                <select name="updated">
+                  <option value="">すべて表示</option>
+                  <option>当日</option>
+                  <option>3日以内</option>
+                  <option>7日以内</option>
+                  <option>14日以内</option>
+                </select>
+              </label>
+              <label>
+                駅までの移動手段
+                <select name="accessMethod">
+                  <option value="">指定なし</option>
+                  <option value="徒歩">徒歩</option>
+                  <option value="バス">バス</option>
+                  <option value="車">車</option>
+                  <option value="自転車">自転車</option>
+                </select>
+              </label>
+              <label>
+                分数以内
+                <input name="walkMinutes" type="number" min="1" max="99" inputmode="numeric" placeholder="例: 10" />
+              </label>
+              <label>
+                状態
+                <select name="availability">
+                  <option value="">指定なし</option>
+                  <option>空室</option>
+                  <option>退去予定</option>
+                  <option>空室・退去予定</option>
+                </select>
+              </label>
+            </div>
+            <div class="option-row">
+              <label><input name="sapporoOnly" type="checkbox" checked /> 札幌市内のみ</label>
+              <label><input name="immediate" type="checkbox" /> 即入物件で絞り込み</label>
+              <label><input name="webAllowed" type="checkbox" checked /> WEB掲載不可を除外（管理会社確認は残す）</label>
+              <label><input name="excludeNegotiating" type="checkbox" checked /> 商談中・審査中を除外</label>
+            </div>
+          </div>
+
+          <div class="filter-block">
+            <div class="filter-title-row">
+              <h3>設備条件</h3>
+              <button class="text-button" type="button" data-clear-group="equipment">クリア</button>
+            </div>
+            <div class="choice-grid equipment-grid" data-group="equipment">
+              <label><input type="checkbox" name="equipment" value="バス・トイレ別" /> バス・トイレ別</label>
+              <label><input type="checkbox" name="equipment" value="独立洗面台" /> 独立洗面台</label>
+              <label><input type="checkbox" name="equipment" value="エアコン" /> エアコン</label>
+              <label><input type="checkbox" name="equipment" value="暖房" /> 暖房</label>
+              <label><input type="checkbox" name="equipment" value="オートロック" /> オートロック</label>
+              <label><input type="checkbox" name="equipment" value="宅配ボックス" /> 宅配ボックス</label>
+              <label><input type="checkbox" name="equipment" value="インターネット無料" /> インターネット無料</label>
+              <label><input type="checkbox" name="equipment" value="Wi-Fi無料" /> Wi-Fi無料</label>
+              <label><input type="checkbox" name="equipment" value="駐車場空きあり" /> 駐車場空きあり</label>
+              <label><input type="checkbox" name="equipment" value="駐輪場あり" /> 駐輪場あり</label>
+              <label><input type="checkbox" name="equipment" value="ペット相談" /> ペット相談</label>
+              <label><input type="checkbox" name="equipment" value="灯油暖房" /> 灯油暖房</label>
+              <label><input type="checkbox" name="equipment" value="都市ガス" /> 都市ガス</label>
+              <label><input type="checkbox" name="equipment" value="プロパンガス" /> プロパンガス</label>
+              <label><input type="checkbox" name="equipment" value="エレベーター" /> エレベーター</label>
+              <label><input type="checkbox" name="equipment" value="防犯カメラ" /> 防犯カメラ</label>
+            </div>
+          </div>
+
+          <div class="selected-summary">
+            <h3>選択中の条件</h3>
+            <p class="condition-status" id="conditionStatus">検索条件は初期状態です。</p>
+            <div id="selectedConditions">条件は未選択です</div>
+            <div class="condition-rule-summary" aria-label="条件の扱い">
+              <div>
+                <strong>リアプロへ反映</strong>
+                <span>沿線・駅、間取、賃料、徒歩分数、設備、駐車場</span>
+              </div>
+              <div>
+                <strong>取得後に自動判定</strong>
+                <span>WEB広告掲載、電子入居申込、商談中・審査中、いい生活掲載状況</span>
+              </div>
+            </div>
+            <details class="condition-json-import">
+              <summary>検索条件JSONから復元</summary>
+              <textarea id="conditionJsonInput" rows="4" placeholder="CSV履歴やCSV列の検索条件JSONを貼り付け"></textarea>
+              <div class="inline-actions">
+                <button class="button secondary" id="applyConditionJson" type="button">JSONを条件に反映</button>
+                <button class="text-button" id="clearConditionJson" type="button">入力をクリア</button>
+              </div>
+              <div class="condition-restore-history" id="conditionRestoreHistory" hidden></div>
+            </details>
+          </div>
+
+          <div class="form-actions">
+            <button class="button primary" type="submit">取得済みデータに反映</button>
+            <button class="button secondary" id="resetSearchConditions" type="button">検索条件をリセット</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel optional-panel maintenance-surface">
+        <details>
+          <summary class="panel-summary">
+            <span><strong>判定ルール</strong><small>候補・除外・確認用の判定内容を見る</small></span>
+          </summary>
+        <div class="rule-grid">
+          <div>
+            <h3>リアプロ</h3>
+            <ul>
+              <li>WEB広告掲載が可なら候補対象</li>
+              <li>許可されていませんの場合は除外</li>
+              <li>管理会社に確認の場合は黄色表示</li>
+              <li>雑誌・チラシ広告掲載は判定対象外</li>
+              <li>電子入居申込が1件以上ある部屋は除外</li>
+            </ul>
+          </div>
+          <div>
+            <h3>いい生活</h3>
+            <ul>
+              <li>未登録は新規登録候補</li>
+              <li>作成中・募集止は募集開始候補</li>
+              <li>募集中・掲載中なら候補外</li>
+              <li>未掲載は掲載確認候補として残す</li>
+            </ul>
+          </div>
+        </div>
+        </details>
+      </section>
+
+      <section class="panel optional-panel maintenance-surface">
+        <details id="advancedTools">
+          <summary class="panel-summary">
+            <span><strong>詳細設定・再取得・検証</strong><small>大量取得、途中再開、キャッシュ更新、サンプル検証</small></span>
+          </summary>
+        <div class="import-box">
+          <div class="capture-controls">
+            <span class="note">リアプロの開始・終了ページは上部の「次に取得する範囲」で指定します。</span>
+            <label>
+              いい生活取得ページ
+              <input id="eSeikatsuCapturePages" type="number" min="1" max="200" value="2" inputmode="numeric" />
+            </label>
+            <button class="button secondary" id="runFastCapture" type="button">高速取得して候補作成</button>
+            <button class="button secondary" id="resumeFastDetails" type="button">候補詳細のみ再開</button>
+            <button class="button secondary" id="runRealproChunkCapture" type="button">Macバックアップ取得で追加</button>
+          </div>
+          <p class="note">通常は上部の専用Chrome取得を使います。Macバックアップ取得は障害時の補助手段です。</p>
+          <div class="capture-step-controls" aria-label="段階取得">
+            <span>段階取得</span>
+            <button class="text-button" type="button" data-capture-step="1">1ページずつ</button>
+            <button class="text-button" type="button" data-capture-step="2">2ページずつ</button>
+            <button class="text-button" type="button" data-capture-step="3">3ページずつ</button>
+            <button class="text-button" type="button" data-capture-step="5">5ページずつ</button>
+            <button class="text-button" type="button" data-capture-step="10">10ページずつ</button>
+            <button class="text-button" type="button" id="applyRealproConditions">リアプロへ検索条件を反映</button>
+            <button class="text-button" type="button" id="applyRealproConditionsAndSearch">反映してリアプロ検索</button>
+            <button class="text-button" type="button" id="setESeikatsuFullPages">いい生活全体ページ数を設定</button>
+            <button class="text-button" type="button" id="buildESeikatsuCache">いい生活全件キャッシュ作成</button>
+            <button class="text-button" type="button" id="retryRealproDetails">詳細未確認を再取得</button>
+            <button class="text-button" type="button" id="retryZeroRoomPages">0件ページを再取得</button>
+          </div>
+          <div class="capture-plan" id="capturePlan"></div>
+          <label>
+            取得JSON
+            <input id="captureFile" type="file" accept="application/json,.json" />
+          </label>
+          <button class="button secondary" id="loadLatestCapture" type="button">最新取得JSONを読み込み</button>
+          <button class="button secondary" id="loadVerificationSample" type="button">検証サンプルを読み込み</button>
+          <button class="button secondary" id="loadVerificationSampleDefault" type="button">初期条件でサンプル確認</button>
+          <button class="button secondary" id="runPreflightCheck" type="button">本番前確認</button>
+          <button class="button secondary" id="checkVerificationBasic" type="button">総合確認</button>
+          <button class="button secondary" id="checkVerificationJson" type="button">検証JSON確認</button>
+          <button class="button secondary" id="checkVerificationRules" type="button">検証ルール確認</button>
+          <button class="button secondary" id="checkServerStatus" type="button">サーバー確認</button>
+          <button class="button secondary" id="clearCurrentCapture" type="button">読み込みデータをクリア</button>
+          <div class="chrome-tab-history" id="chromeTabHistory" hidden></div>
+          <div class="capture-summary" id="captureSummary" hidden></div>
+          <div class="preflight-history" id="preflightHistory" hidden></div>
+          <div class="import-history" id="importHistory" hidden></div>
+        </div>
+        <div class="workflow-list">
+          <div>
+            <strong>1. リアプロ取得</strong>
+            <span>リスト検索結果を表示して、号室単位の情報を取得します。</span>
+          </div>
+          <div>
+            <strong>2. 詳細確認</strong>
+            <span>WEB広告掲載可否と電子入居申込件数を確認します。</span>
+          </div>
+          <div>
+            <strong>3. いい生活取得</strong>
+            <span>建物名・号室・間取・募集ステータスを取得します。</span>
+          </div>
+          <div>
+            <strong>4. 候補作成</strong>
+            <span>差替候補、募集開始候補、管理会社確認必要を出力します。</span>
+          </div>
+        </div>
+        <p class="note">`npm start` で起動している場合は「Chromeから取得して読み込み」で、開いているChromeのリアプロ・いい生活タブから取得できます。</p>
+        </details>
+      </section>
+
+      <section class="panel maintenance-surface">
+        <div class="panel-title-row">
+          <h2>本番検証チェック</h2>
+          <div class="panel-actions">
+            <button class="button secondary" id="completeProductionChecklist" type="button">全てチェック</button>
+            <button class="button secondary" id="resetProductionChecklist" type="button">チェックをリセット</button>
+          </div>
+        </div>
+        <p class="note checklist-summary" id="productionChecklistSummary">未確認です。</p>
+        <label class="verification-note">
+          <span>
+            本番検証メモ
+            <button class="text-button" id="clearProductionMemo" type="button">メモをクリア</button>
+          </span>
+          <textarea id="productionMemo" rows="3" placeholder="例: リアプロは南北線・1LDK・7万円以下で検証。管理会社確認の表示を1件確認。"></textarea>
+        </label>
+        <div class="memo-template-row" aria-label="メモ定型文">
+          <button class="text-button" type="button" data-memo-template="取得条件確認済み。リアプロはリスト検索結果一覧、いい生活は物件広告一覧から取得。">取得条件</button>
+          <button class="text-button" type="button" data-memo-template="確認用CSVの行は、管理会社確認・掲載状態確認を確認後に登録対象へ回す。詳細未確認は候補に入れない。">確認用CSV</button>
+          <button class="text-button" type="button" data-memo-template="差替候補は、いい生活で掲載中の同間取号室とリアプロ空室号室を照合してから作業する。">差替候補</button>
+          <button class="text-button" type="button" data-memo-freshness>データ鮮度</button>
+          <button class="text-button" type="button" data-memo-capture-quality>取得品質注意</button>
+          <button class="text-button" type="button" data-memo-detail-unconfirmed>詳細未確認検証</button>
+        </div>
+        <div class="freshness-review-history" id="freshnessReviewHistory" hidden></div>
+        <div class="capture-quality-review-history" id="captureQualityReviewHistory" hidden></div>
+        <div class="detail-unconfirmed-review-history" id="detailUnconfirmedReviewHistory" hidden></div>
+        <div class="workflow-list verification-list">
+          <div>
+            <label class="check-heading"><input type="checkbox" name="productionChecklist" value="source" /> 取得元</label>
+            <span>リアプロはリスト検索結果一覧、いい生活は物件広告一覧を開いてから取得する。</span>
+            <small class="check-time" data-check-time="source"></small>
+          </div>
+          <div>
+            <label class="check-heading"><input type="checkbox" name="productionChecklist" value="realproDetail" /> リアプロ詳細</label>
+            <span>WEB広告掲載、電子入居申込件数、設備が結果行に反映されているか確認する。</span>
+            <small class="check-time" data-check-time="realproDetail"></small>
+          </div>
+          <div>
+            <label class="check-heading"><input type="checkbox" name="productionChecklist" value="excluded" /> 除外判定</label>
+            <span>掲載不可、申込あり、商談中、審査中、同間取募集中が除外に入るか確認する。</span>
+            <small class="check-time" data-check-time="excluded"></small>
+          </div>
+          <div>
+            <label class="check-heading"><input type="checkbox" name="productionChecklist" value="detailUnconfirmedReview" /> 詳細未確認検証</label>
+            <span>詳細未確認が出た場合、候補から除外した理由と取得できなかった原因をメモに残す。</span>
+            <small class="check-time" data-check-time="detailUnconfirmedReview"></small>
+          </div>
+          <div>
+            <label class="check-heading"><input type="checkbox" name="productionChecklist" value="replacement" /> 差替候補</label>
+            <span>いい生活掲載中の号室がリアプロで募集対象外の場合、別の空室が差替候補になるか確認する。</span>
+            <small class="check-time" data-check-time="replacement"></small>
+          </div>
+          <div>
+            <label class="check-heading"><input type="checkbox" name="productionChecklist" value="csv" /> CSV確認</label>
+            <span>いい生活へ登録する時に必要な列と注意欄が足りているか確認する。</span>
+            <small class="check-time" data-check-time="csv"></small>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel results-panel" id="candidateResults">
+        <div class="panel-title-row result-title-row">
+          <h2>候補作成結果</h2>
+          <button class="ops-secondary-button ops-results-back" id="opsBackToSummary" type="button">結果概要へ戻る</button>
+          <div class="result-toolbar">
+            <div class="result-filter-row">
+              <label class="inline-check compact-check">
+                <input id="showExcluded" type="checkbox" />
+                除外も表示
+              </label>
+              <label class="result-filter">
+                表示区分
+                <select id="resultTypeFilter">
+                  <option value="">すべて</option>
+                </select>
+              </label>
+              <label class="result-filter">
+                結果検索
+                <input id="resultTextFilter" type="search" placeholder="建物名・号室・注意" />
+              </label>
+              <button class="button secondary" id="clearResultFilters" type="button">絞り込み解除</button>
+            </div>
+            <div class="csv-button-row maintenance-inline">
+              <div class="csv-action maintenance-inline">
+                <button class="button secondary" id="downloadVisibleRows" type="button">表示中CSVを出力</button>
+                <small><span>今の絞り込み</span><span>表示中だけ</span></small>
+              </div>
+              <div class="csv-action">
+                <button class="button secondary" id="downloadPracticalRows" type="button">現場用CSVを出力</button>
+                <small><span>作業表</span><span>候補全体</span></small>
+              </div>
+              <div class="csv-action maintenance-inline">
+                <button class="button secondary" id="downloadWorkRows" type="button">作業対象CSVを出力</button>
+                <small><span>登録作業用</span><span>絞り込み対象外</span></small>
+              </div>
+              <div class="csv-action maintenance-inline">
+                <button class="button secondary" id="downloadReviewRows" type="button">確認用CSVを出力</button>
+                <small><span>確認後判断のみ</span><span>絞り込み対象外</span></small>
+              </div>
+              <div class="csv-action maintenance-inline">
+                <button class="button secondary" id="downloadSample" type="button">候補CSVを出力</button>
+                <small><span>候補全体</span><span>絞り込み対象外</span></small>
+              </div>
+              <div class="csv-action maintenance-inline">
+                <button class="button secondary" id="downloadAllRows" type="button">全件CSVを出力</button>
+                <small><span>除外も含む</span><span>絞り込み対象外</span></small>
+              </div>
+              <div class="csv-action">
+                <button class="button secondary" id="saveCsvFiles" type="button">CSVを保存</button>
+                <small><span>exports保存</span><span>5種類まとめて</span></small>
+              </div>
+              <div class="csv-action maintenance-inline">
+                <button class="button secondary" id="downloadDetailUnconfirmedRows" type="button">詳細未確認CSVを出力</button>
+                <small><span>改善用のみ</span><span>絞り込み対象外</span></small>
+              </div>
+            </div>
+            <div class="csv-guide" aria-label="CSV用途">
+              <span class="csv-guide-important"><strong>表示中CSV</strong> 表示区分・結果検索の絞り込みを反映</span>
+              <span class="csv-guide-important"><strong>現場用CSV</strong> 普段の登録作業で使う作業表</span>
+              <span><strong>作業対象CSV</strong> 登録対象・差替対象として人が確認して作業する行</span>
+              <span><strong>確認用CSV</strong> 管理会社確認・掲載状態確認など、先に確認する行</span>
+              <span><strong>全件CSV</strong> 除外理由や重複も含めた監査用</span>
+              <span><strong>詳細未確認CSV</strong> 候補には入れず、取得ルール改善だけに使う行</span>
+              <span><strong>検索条件JSON</strong> 出力時の条件を再現するための機械用メモ</span>
+              <span><strong>複数CSV</strong> Chromeが確認を出した場合は、このサイトからの複数ダウンロードを許可</span>
+              <span><strong>CSV形式</strong> <span id="csvSchemaVersion">確認中</span></span>
+            </div>
+          </div>
+        </div>
+        <p class="note" id="resultSummary">候補作成を開始すると、号室単位の判定結果が表示されます。</p>
+        <p class="note csv-summary" id="csvSummary">CSV出力はデータ読み込み後に使えます。</p>
+        <div class="csv-history" id="savedCsvLinks" hidden></div>
+        <div class="csv-history" id="csvHistory" hidden></div>
+        <p class="note exclusion-summary" id="exclusionSummary"></p>
+        <p class="note result-view-summary" id="resultViewSummary"></p>
+        <div class="action-summary" id="actionSummary"></div>
+        <div class="type-summary" id="resultTypeSummary"></div>
+        <div class="verification-status" id="verificationStatus" hidden></div>
+        <div class="candidate-coverage-note" id="candidateCoverageNote" hidden></div>
+        <section class="manual-review-panel" id="manualDetailReviewPanel" hidden aria-labelledby="manualDetailReviewTitle">
+          <div class="manual-review-header">
+            <div>
+              <h3 id="manualDetailReviewTitle">要確認（候補見込みのみ）</h3>
+              <p id="manualDetailReviewSummary"></p>
+            </div>
+            <div class="manual-review-controls">
+              <label class="manual-review-toggle"><input id="showAllManualDetailReviews" type="checkbox"> 条件外・参考も表示</label>
+            </div>
+          </div>
+          <div class="manual-review-list" id="manualDetailReviewRows"></div>
+        </section>
+        <p class="room-link-guide"><strong>号室をクリック</strong>すると、リアプロの物件詳細を別タブで開きます。</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>作業指示</th>
+                <th>次にやること</th>
+                <th>判定区分</th>
+                <th>優先度</th>
+                <th>優先度ラベル</th>
+                <th>作業対象</th>
+                <th>建物名</th>
+                <th>号室</th>
+                <th>所在地・アクセス</th>
+                <th>間取</th>
+                <th>賃料</th>
+                <th>リアプロ状態</th>
+                <th>設備</th>
+                <th>広告判定</th>
+                <th>いい生活状態</th>
+                <th>確認理由</th>
+                <th>注意</th>
+                <th>リンク</th>
+              </tr>
+            </thead>
+            <tbody id="previewRows"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <section class="operation-popup" id="operationPopup" role="status" aria-live="polite" aria-labelledby="operationPopupTitle" data-state="running" hidden>
+      <header class="operation-popup-header">
+        <span class="operation-popup-indicator" aria-hidden="true"></span>
+        <div class="operation-popup-heading">
+          <span id="operationPopupState">処理中</span>
+          <strong id="operationPopupTitle">準備しています</strong>
+        </div>
+        <button class="operation-popup-icon-button" id="operationPopupMinimize" type="button" aria-label="通知を最小化" title="最小化">−</button>
+      </header>
+      <div class="operation-popup-body" id="operationPopupBody">
+        <p id="operationPopupMessage">処理を開始しています。</p>
+        <div class="operation-popup-details" id="operationPopupDetails" hidden>
+          <div>
+            <span>現在</span>
+            <strong id="operationPopupCurrentOperation">取得準備中</strong>
+          </div>
+          <div>
+            <span>位置</span>
+            <strong id="operationPopupCurrentPosition">確認中</strong>
+          </div>
+          <div>
+            <span>確認内容</span>
+            <strong id="operationPopupCurrentCheck">Chromeタブを確認中</strong>
+          </div>
+          <div>
+            <span>取得状況</span>
+            <strong id="operationPopupCurrentCounts">リアプロ確認中</strong>
+          </div>
+        </div>
+        <div class="operation-popup-progress" aria-hidden="true">
+          <span id="operationPopupProgressBar"></span>
+        </div>
+        <div class="operation-popup-metrics">
+          <span id="operationPopupPosition">進捗を確認中</span>
+          <span id="operationPopupTime">経過 0秒</span>
+        </div>
+        <small id="operationPopupUpdatedAt">最終更新: ただいま</small>
+        <div class="operation-popup-actions" id="operationPopupActions" hidden>
+          <button class="ops-primary-button" id="operationPopupPrimary" type="button" hidden>再試行</button>
+          <button class="ops-secondary-button" id="operationPopupClose" type="button">閉じる</button>
+        </div>
+      </div>
+    </section>
+  <script src="./app.js?v=20261201-boundary-reconciliation-3"></script>
+</body>
+</html>

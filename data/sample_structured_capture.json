@@ -1,0 +1,74 @@
+{
+  "realpro": {
+    "title": "リアプロ 構造化サンプル",
+    "rooms": [
+      {
+        "building": "センテベーネ",
+        "address": "札幌市西区二十四軒四条4丁目",
+        "room": "201",
+        "line": "地下東西線",
+        "station": "琴似",
+        "accessMethod": "徒歩",
+        "walkMinutes": 2,
+        "layout": "2LDK",
+        "area": "51.03㎡",
+        "rent": 81000,
+        "fee": 3000,
+        "status": "商談中",
+        "availableDate": "2026年07月01日",
+        "adFee": "1ヶ月",
+        "equipment": ["バス・トイレ別", "独立洗面台", "オートロック", "駐車場空きあり"],
+        "webAd": "可",
+        "imageReuse": "可能",
+        "floorPlanReuse": "可能",
+        "priorContact": "不要",
+        "applicationCount": 0,
+        "url": "https://www.realnetpro.com/main.php?method=estate&display=building"
+      },
+      {
+        "building": "センテベーネ",
+        "address": "札幌市西区二十四軒四条4丁目",
+        "room": "302",
+        "line": "地下東西線",
+        "station": "琴似",
+        "accessMethod": "徒歩",
+        "walkMinutes": 2,
+        "layout": "2LDK",
+        "area": "51.03㎡",
+        "rent": 82000,
+        "fee": 3000,
+        "status": "空室",
+        "availableDate": "2026年07月01日",
+        "adFee": "1ヶ月",
+        "equipment": ["バス・トイレ別", "独立洗面台", "オートロック", "駐車場空きあり"],
+        "webAd": "可",
+        "imageReuse": "可能",
+        "floorPlanReuse": "可能",
+        "priorContact": "不要",
+        "applicationCount": 0,
+        "url": "https://www.realnetpro.com/main.php?method=estate&display=building"
+      }
+    ]
+  },
+  "realproDetails": [
+    {
+      "building": "センテベーネ",
+      "room": "302",
+      "title": "センテベーネ 302 詳細",
+      "rawText": "センテベーネ 302号室\n電子入居申込を登録 申込0件\n広告掲載\nWEB広告掲載 [ 可 ] webサービスにこの物件の広告を掲載することが許可されています。\n転載事前連絡：「不要」 画像の転載：「可能」 間取図の転載：「可能」"
+    }
+  ],
+  "eSeikatsu": {
+    "title": "いい生活 構造化サンプル",
+    "rooms": [
+      {
+        "building": "センテベーネ",
+        "room": "201",
+        "layout": "2LDK",
+        "status": "募集中",
+        "listing": "掲載中",
+        "url": "https://rent.e-bukken.app/"
+      }
+    ]
+  }
+}

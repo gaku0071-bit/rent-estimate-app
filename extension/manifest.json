@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Property List Automation",
+  "version": "0.3.1",
+  "description": "Browser automation extension for property list capture.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzRc+WDeEX55ylEseXldkHuXuzgjuKiCjSsUKml+NN0DUMWhVyDZ+gxDvPHxEXS6j6VBHAijEq5RtiUNVjSau0N+vl0ChpCot8We42qBXEMzYYO6k39pDHTNv1foyh40LGL98OxC6dQN+ksAy7fcIxZpyFcCcLR7zJdC+dgqItCqKoRhKXI9vE6wkbP15ZyFNo49Px+c8d0uTZmL3GDpx1jQs4aHHuQf4EhSKsjQCD/XUjiCbKWCMPqRabXJ0Y7nIFejKve8MFDZM1bth3I3kY8cZssHXTFtzGd+u/xbchMG0h+CtJtlfvubmDU60YrNbbrg/NNZ+Tw9zYc1RFRB46QIDAQAB",
+  "update_url": "https://raw.githubusercontent.com/gaku0071-bit/rent-estimate-app/property-list-updates/extension-updates.xml",
+  "action": {"default_popup": "popup.html", "default_title": "Property List Automation"},
+  "permissions": ["activeTab", "scripting", "storage", "tabs"],
+  "background": {"service_worker": "background.js"},
+  "host_permissions": [
+    "https://realnetpro.com/*",
+    "https://www.realnetpro.com/*",
+    "https://rent.e-bukken.app/*",
+    "https://api.e-bukken-1.com/*",
+    "https://auth.es-account.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "content_scripts": [
+    {"matches": ["https://realnetpro.com/*"], "js": ["content/realpro.js"], "run_at": "document_idle"},
+    {"matches": ["https://www.realnetpro.com/*"], "js": ["content/realpro.js"], "run_at": "document_idle"},
+    {"matches": ["https://rent.e-bukken.app/*"], "js": ["content/eseikatsu.js"], "run_at": "document_idle"},
+    {"matches": ["http://127.0.0.1/*", "http://localhost/*"], "js": ["content/system.js"], "run_at": "document_idle"}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "hosts": {
+    "realpro": "www.realnetpro.com",
+    "eSeikatsu": "rent.e-bukken.app"
+  },
+  "requiredFields": {
+    "realpro": ["building", "room", "layout", "rent", "status", "webAd", "applicationCount"],
+    "eSeikatsu": ["building", "room", "layout", "status", "listing"]
+  }
+}
+

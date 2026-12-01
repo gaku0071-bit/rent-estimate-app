@@ -1,0 +1,138 @@
+:root {
+  color-scheme: light;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --bg: #f6f8fb;
+  --ink: #1b2533;
+  --muted: #667085;
+  --line: #d9e0ea;
+  --accent: #176b5d;
+  --accent-strong: #0f4d43;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  margin: 0;
+  width: 360px;
+}
+
+main {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+header span,
+.status-card span,
+label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+header strong {
+  font-size: 18px;
+}
+
+.status-card,
+.controls,
+.progress {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.status-card strong {
+  display: block;
+  font-size: 15px;
+  margin-top: 2px;
+}
+
+.status-card p,
+.progress p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.controls {
+  display: grid;
+  gap: 10px;
+}
+
+label {
+  display: grid;
+  gap: 5px;
+}
+
+.check {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
+
+input {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-sizing: border-box;
+  color: var(--ink);
+  font: inherit;
+  padding: 8px 9px;
+  width: 100%;
+}
+
+.check input {
+  width: auto;
+}
+
+.actions {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr 1.4fr;
+}
+
+button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+  padding: 9px 10px;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.bar {
+  background: #e8edf3;
+  border-radius: 999px;
+  height: 8px;
+  overflow: hidden;
+}
+
+.bar span {
+  background: linear-gradient(90deg, var(--accent), #32a28c);
+  display: block;
+  height: 100%;
+  transition: width 0.2s ease;
+  width: 0%;
+}
