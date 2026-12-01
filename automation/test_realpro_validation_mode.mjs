@@ -42,6 +42,12 @@ try {
   }
   assert.equal((await fetch(`${base}/api/eseikatsu-cache`)).status, 423);
   assert.equal((await fetch(`${base}/api/realpro-staged-recapture`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).status, 400);
+  assert.equal((await fetch(`${base}/api/realpro-adoption-review?attempt=fixture`, { headers: { Origin: "https://untrusted.invalid" } })).status, 403);
+  await fs.writeFile(path.join(temp,"data","realpro-adoption-transaction.json"),JSON.stringify({state:"prepared",attempt:"fixture",backup:"fixture"}));
+  assert.equal((await fetch(`${base}/data/chrome_capture.json`)).status,423);
+  assert.equal((await fetch(`${base}/api/realpro-staged-recapture`,{method:"POST"})).status,423);
+  assert.equal((await fetch(`${base}/api/realpro-adoption-status`)).status,200);
+  assert.equal((await fetch(`${base}/api/realpro-adoption-recover`,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})).status,409);
   assert.equal(await fs.readFile(path.join(temp, "data", "chrome_capture.json"), "utf8"), '{"fixture":true}');
   const launcher = await fs.readFile(new URL("./run_windows.ps1", import.meta.url), "utf8");
   assert(launcher.indexOf("if ($RealproValidation) {") < launcher.indexOf("function Resolve-NodeRuntime"));

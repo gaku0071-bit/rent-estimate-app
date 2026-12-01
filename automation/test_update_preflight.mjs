@@ -41,6 +41,14 @@ http.createServer((q,r)=>{r.setHeader('Content-Type','application/json');r.end(J
     assert.equal(unrelated.exitCode, null, "Unrelated Node process must survive");
   }
   assert.equal(check().status, 0, "No app process is safe for first install");
+  await fs.mkdir(path.join(temp,"data"));
+  const journal=path.join(temp,"data","realpro-adoption-transaction.json");
+  for(const state of ["prepared","invalid","committed","rolled-back"]) {
+    await fs.writeFile(journal,JSON.stringify({state}));
+    assert.equal(check(true).status,["committed","rolled-back"].includes(state)?0:20,`adoption journal ${state}`);
+  }
+  await fs.writeFile(journal,"broken-json");
+  assert.equal(check().status,20,"Invalid adoption journal must block update");
   console.log("PASS: first install, idle release, busy protection, check-only, unrelated process preserved");
 } finally {
   for (const process of [child, unrelated]) {

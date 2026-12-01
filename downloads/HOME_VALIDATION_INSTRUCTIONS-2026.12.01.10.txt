@@ -1,0 +1,24 @@
+検証版 2026.12.01.10：既存候補の採用前点検まで
+
+今回の自宅PC作業は「導入・原本保持・既存候補の点検・報告」で停止してください。
+先ほどの200ページ・4,348戸を再取得しません。取得承認と原本採用の承認は別です。
+
+1. Issue #3の最新会社PC報告、ZIPと内部EXEのSHA-256を確認。
+2. 取得中でなく、採用復元待ちもないことを確認。既存の148ファイル、CSV118件、朝のバックアップ、
+   .9のrealpro-recapture-*（report/candidate/original2点/batch群）を退避・ハッシュ記録して保持。
+3. .10へ上書き。起動前にデータ・CSV・別保存候補・バックアップの保持と版番号を確認。
+4. 通常ショートカットは使わずSTART_REALPRO_VALIDATION.cmdを本人実行。
+   ポリシーで拒否された場合は迂回せず原文を報告して停止。
+5. /api/statusで2026.12.01.10、realproValidationMode=true、adoptionRecoveryRequired=falseを確認。
+6. 実際の既存別保存フォルダ名を確認し、次を実行（NAMEはrealpro-recapture-から始まるフォルダ名のみ）。
+   .\runtime\node\node.exe automation\run_realpro_adoption.mjs --review NAME
+   これは読み取りだけで、取得・採用はしません。
+7. 現在の原本と取得時退避が一致、200ページ・4,348戸・差0、sameSnapshotProven=falseなどの結果を提示。
+   日付、条件、外部変更、extension_capture.json優先等で拒否されたら追加操作せず報告。
+8. 原本・CSV・朝のバックアップ・別保存候補を再照合。起動に伴う接続情報の変更は業務データと区別。
+   集計だけIssue #3へ記録し、ここで停止。承認トークンはローカルに保持し、チャットやGitHubへ送らない。
+
+禁止：再取得、原本採用、復元操作、リセット、詳細確認、CSV出力、main統合、正式配布/manifest変更。
+新CLIの--job/--resume-lastは同じ作業IDの照会だけです。今回の.9候補には新規ジョブを作成しません。
+採用処理が承認された後も、通信不明時は--statusで記録確認し、採用を無条件に再送しないでください。
+生の業務JSON/CSV・認証情報・プロファイルはGitHubへ添付しないでください。

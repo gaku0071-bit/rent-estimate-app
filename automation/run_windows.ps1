@@ -362,7 +362,7 @@ if ($RealproValidation) {
   $env:PROPERTY_LIST_REALPRO_VALIDATION = '1'
   $env:OPEN_BROWSER = '0'
   $env:PORT = '8765'
-  Write-Host 'Realpro validation only. ESeikatsu updates and live-list writes are blocked.'
+  Write-Host 'ESeikatsu updates are blocked. Live-list adoption requires explicit review and approval.'
   & $script:NodeExe automation/server.mjs
   exit $LASTEXITCODE
 }

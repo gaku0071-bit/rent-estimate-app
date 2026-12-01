@@ -19,6 +19,13 @@ function Get-AppProcesses($Root) {
 try {
   $root = [IO.Path]::GetFullPath($InstallRoot)
   if (-not (Test-Path -LiteralPath $root -PathType Container)) { exit 0 }
+  $adoptionJournal = Join-Path $root 'data\realpro-adoption-transaction.json'
+  if (Test-Path -LiteralPath $adoptionJournal) {
+    $transaction = Get-Content -LiteralPath $adoptionJournal -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($transaction.state -notin @('committed', 'rolled-back')) {
+      throw 'Pending list adoption requires recovery before updating. No process was stopped.'
+    }
+  }
   $processes = @(Get-AppProcesses $root)
   foreach ($process in $processes) {
     if ($process.Name -eq 'python.exe') { throw 'Acquisition is active. Stop it in the app before updating.' }

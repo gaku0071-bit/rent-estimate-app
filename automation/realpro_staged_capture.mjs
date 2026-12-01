@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
 // A new attempt never reads pages from an earlier attempt or the live cache.
-export async function stageRealproCapture({ dataDir, expectedPages, criteriaJson, capture, validate, writeJson }) {
+export async function stageRealproCapture({ dataDir, expectedPages, criteriaJson, capture, validate, writeJson, directoryName }) {
   if (!Number.isInteger(expectedPages) || expectedPages < 1 || expectedPages > 10000) {
     throw new Error("Invalid expected page count");
   }
@@ -13,7 +13,10 @@ export async function stageRealproCapture({ dataDir, expectedPages, criteriaJson
   if (!criteria || typeof criteria !== "object" || Array.isArray(criteria) || !Object.keys(criteria).length) {
     throw new Error("Search criteria required");
   }
-  const directory = await fs.mkdtemp(path.join(dataDir, "realpro-recapture-"));
+  if (directoryName && !/^realpro-recapture-[a-zA-Z0-9-]+$/.test(directoryName)) throw new Error("Invalid attempt name");
+  const directory = directoryName ? path.join(dataDir, directoryName)
+    : await fs.mkdtemp(path.join(dataDir, "realpro-recapture-"));
+  if (directoryName) await fs.mkdir(directory);
   const originals = new Map();
   const report = {
     schemaVersion: 1, attempt: path.basename(directory), status: "running",

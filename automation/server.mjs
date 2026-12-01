@@ -8,6 +8,8 @@ import { appendLoopTestHistory, buildLoopTestReport, readLoopTestHistory } from 
 import { readDetailCoverageStatus } from "./detail_coverage.mjs";
 import { stageRealproCapture } from "./realpro_staged_capture.mjs";
 import { validationRequestAllowed } from "./realpro_validation_mode.mjs";
+import { createCaptureJobs } from "./realpro_capture_jobs.mjs";
+import { reviewRealproAdoption, adoptRealproCapture, adoptionRecoveryRequired, recoverRealproAdoption, readAdoptionStatus } from "./realpro_adoption.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const SRC_DIR = path.join(ROOT, "src");
@@ -25,6 +27,9 @@ const EXTENSION_CAPTURE_FILE = path.join(DATA_DIR, "extension_capture.json");
 const MANUAL_DETAIL_REVIEWS_FILE = path.join(DATA_DIR, "manual_detail_reviews.json");
 const REALPRO_LIST_SORT = "addr:asc";
 const REALPRO_ROOM_COUNT_TOLERANCE = 1;
+const captureJobs = createCaptureJobs({ dataDir: DATA_DIR, writeJson: writeJsonAtomically,
+  execute: options => withCaptureMutation("リアプロ別保存先への再取得", () => executeStagedCapture(options)),
+});
 const UPDATE_MANIFEST_URL = process.env.UPDATE_MANIFEST_URL || "";
 const REQUESTED_PORT = Number(process.env.PORT ?? 8765);
 const PORT_WAS_EXPLICIT = Boolean(process.env.PORT);
@@ -332,6 +337,17 @@ function currentCaptureProgress() {
 const server = http.createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", `http://${request.headers.host}`);
+    if (/^\/api\/realpro-(?:staged-|adopt)/.test(url.pathname)
+      && ((request.headers.origin && ![`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(request.headers.origin))
+        || request.headers["sec-fetch-site"] === "cross-site")) {
+      sendJson(response, 403, { error: "別サイトからの検証・採用操作は許可されません。" });
+      return;
+    }
+    if (await adoptionRecoveryRequired(DATA_DIR)
+      && !["/api/status", "/api/capture-progress", "/api/realpro-adoption-status", "/api/realpro-adoption-recover"].includes(url.pathname)) {
+      sendJson(response, 423, { code: "ADOPTION_RECOVERY_REQUIRED", error: "採用処理の復元確認が必要です。通常処理は停止しています。" });
+      return;
+    }
     if (process.env.PROPERTY_LIST_REALPRO_VALIDATION === "1"
       && url.pathname.startsWith("/api/")
       && !validationRequestAllowed(url.pathname, request.method)) {
@@ -376,29 +392,65 @@ const server = http.createServer(async (request, response) => {
           sendJson(response, 400, { error: "別保存先への全ページ取得の明示確認が必要です。" });
           return;
         }
-        const result = await withCaptureMutation("リアプロ別保存先への再取得", () => stageRealproCapture({
-          dataDir: DATA_DIR,
-          expectedPages: body.expectedPages,
-          criteriaJson: String(body.criteriaJson || ""),
-          writeJson: writeJsonAtomically,
-          validate: (data, expected) => summarizeRepairData(data, expected, data, () => null),
-          capture: async ({ requested, outputPath, criteriaJson }) => {
-            const captureUrl = new URL("http://localhost/capture");
-            captureUrl.searchParams.set("realproPageNumbers", requested.join(","));
-            captureUrl.searchParams.set("criteriaJson", criteriaJson);
-            captureUrl.searchParams.set("skipRealproDetails", "1");
-            return (await runChromeCapture(captureUrl, {
-              outputPath, completeOnReturn: false, isolatedListOnly: true,
-            })).data;
-          },
-        }));
-        captureProgress = { ...captureProgress, status: "incomplete", phase: "list",
-          label: "別保存先の一覧検証が終了", message: "原本は未採用です。検証結果を確認してください。" };
-        sendJson(response, 200, result);
+        const result = await captureJobs.start({ jobId: String(body.jobId || ""),
+          expectedPages: body.expectedPages, criteriaJson: String(body.criteriaJson || "") });
+        sendJson(response, 202, result);
       } catch (error) {
-        failCaptureProgress("別保存先への再取得を停止しました。保存済み原本と診断結果を確認してください。");
+        if (!activeCaptureMutation) failCaptureProgress("別保存先への再取得を停止しました。保存済み原本と診断結果を確認してください。");
         sendJson(response, error.statusCode || 500, { error: "別保存先への再取得を停止しました。原本への自動採用は行いません。" });
       }
+      return;
+    }
+
+    if (url.pathname === "/api/realpro-staged-status" && request.method === "GET") {
+      try { sendJson(response, 200, await captureJobs.read(url.searchParams.get("jobId") || "")); }
+      catch { sendJson(response, 404, { error: "作業IDを確認できません。再取得は開始していません。" }); }
+      return;
+    }
+
+    if (url.pathname === "/api/realpro-adoption-review" && request.method === "GET") {
+      try {
+        const review = await reviewRealproAdoption({ dataDir: DATA_DIR, attempt: url.searchParams.get("attempt") || "",
+          validate: (data, expected) => summarizeRepairData(data, expected, data, () => null) });
+        sendJson(response, 200, review.public);
+      } catch { sendJson(response, 409, { error: "採用前点検を通過しませんでした。原本は変更していません。" }); }
+      return;
+    }
+
+    if (url.pathname === "/api/realpro-adoption-status" && request.method === "GET") {
+      sendJson(response, 200, await readAdoptionStatus(DATA_DIR));
+      return;
+    }
+
+    if (url.pathname === "/api/realpro-adopt" && request.method === "POST") {
+      try {
+        if (process.env.PROPERTY_LIST_REALPRO_VALIDATION !== "1") throw new Error("Validation mode required");
+        const body = await readJsonBody(request, 1_000_000);
+        const result = await withCaptureMutation("検証済み一覧の承認採用", async () => {
+          beginCaptureProgress({ phase: "adoption", label: "検証済み一覧を承認採用中" });
+          return adoptRealproCapture({
+            dataDir: DATA_DIR, attempt: String(body.attempt || ""), approvalToken: String(body.approvalToken || ""),
+            acknowledgement: body.acknowledgement, writeJson: writeJsonAtomically,
+            validate: (data, expected) => summarizeRepairData(data, expected, data, () => null),
+          });
+        });
+        captureProgress = { ...captureProgress, status: "incomplete", message: "一覧のみ採用しました。詳細確認・CSV出力は未実施です。" };
+        sendJson(response, 200, result);
+      } catch { if (!activeCaptureMutation) failCaptureProgress("一覧の採用を停止しました。復元記録を確認してください。"); sendJson(response, 409, { error: "一覧の採用を停止しました。復元状態と原本を確認してください。" }); }
+      return;
+    }
+
+    if (url.pathname === "/api/realpro-adoption-recover" && request.method === "POST") {
+      try {
+        const body = await readJsonBody(request, 1_000_000);
+        if (body.confirmation !== "restore-adoption-backup") throw new Error("Confirmation required");
+        const result = await withCaptureMutation("採用前原本の復元", () => {
+          beginCaptureProgress({ phase: "recovery", label: "採用前原本を復元中" });
+          return recoverRealproAdoption({ dataDir: DATA_DIR, writeJson: writeJsonAtomically });
+        });
+        captureProgress = { ...captureProgress, status: "incomplete", message: "復元状態を確認してください。追加取得・出力は行いません。" };
+        sendJson(response, 200, result);
+      } catch { if (!activeCaptureMutation) failCaptureProgress("復元を停止しました。外部変更を確認してください。"); sendJson(response, 409, { error: "自動上書きできません。復元記録と外部変更を確認してください。" }); }
       return;
     }
 
@@ -1092,6 +1144,7 @@ async function buildServerStatus() {
     port: PORT,
     appVersion,
     realproValidationMode: process.env.PROPERTY_LIST_REALPRO_VALIDATION === "1",
+    adoptionRecoveryRequired: await adoptionRecoveryRequired(DATA_DIR),
     csvSchemaVersion,
     docsAvailable: docs.every(Boolean),
     nodeVersion: process.versions.node,
@@ -2852,6 +2905,24 @@ async function mergeLatestCaptureWithESeikatsuCache() {
     eSeikatsuCache: merged.eSeikatsuCache,
     data: merged.data,
   };
+}
+
+async function executeStagedCapture(options) {
+  try {
+    const result = await stageRealproCapture({ ...options, dataDir: DATA_DIR, writeJson: writeJsonAtomically,
+      validate: (data, expected) => summarizeRepairData(data, expected, data, () => null),
+      capture: async ({ requested, outputPath, criteriaJson }) => {
+        const url = new URL("http://localhost/capture");
+        url.searchParams.set("realproPageNumbers", requested.join(","));
+        url.searchParams.set("criteriaJson", criteriaJson);
+        url.searchParams.set("skipRealproDetails", "1");
+        return (await runChromeCapture(url, { outputPath, completeOnReturn: false, isolatedListOnly: true })).data;
+      },
+    });
+    captureProgress = { ...captureProgress, status: "incomplete", phase: "list",
+      label: "別保存先の一覧検証が終了", message: "原本は未採用です。作業IDで検証結果を確認してください。" };
+    return result;
+  } catch (error) { failCaptureProgress("別保存先の取得が停止しました。同じ作業IDの記録を確認してください。"); throw error; }
 }
 
 async function runRealproChunkCapture(url) {
