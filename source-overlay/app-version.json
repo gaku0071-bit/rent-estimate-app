@@ -1,0 +1,9 @@
+{
+  "version": "2026.12.01.2",
+  "channel": "preview",
+  "updatedAt": "2026-12-01",
+  "platforms": [
+    "mac",
+    "windows"
+  ]
+}
