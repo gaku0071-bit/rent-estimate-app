@@ -1,8 +1,17 @@
-﻿Set-StrictMode -Version Latest
+﻿param([switch]$RealproValidation)
+Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $ProjectRoot
+
+if ($RealproValidation) {
+  foreach ($checkPort in 8765..8775) {
+    if (Get-NetTCPConnection -LocalPort $checkPort -State Listen -ErrorAction SilentlyContinue) {
+      throw 'Close the existing application before starting isolated Realpro validation. No process was stopped.'
+    }
+  }
+}
 
 function Resolve-NodeRuntime {
   $BundledNode = Join-Path $ProjectRoot "runtime\node\node.exe"
@@ -347,6 +356,16 @@ try {
   throw "専用Chromeへの再接続に失敗しました。Chromeを閉じずに、もう一度 START_WINDOWS.bat を実行してください。詳細: $($_.Exception.Message)"
 }
 if ($BridgeRecoveryPending) { Write-BridgeRecoveryNotice -State 'recovered' }
+
+if ($RealproValidation) {
+  # Do not prepare ESeikatsu tabs or navigate to the application's auto-update UI.
+  $env:PROPERTY_LIST_REALPRO_VALIDATION = '1'
+  $env:OPEN_BROWSER = '0'
+  $env:PORT = '8765'
+  Write-Host 'Realpro validation only. ESeikatsu updates and live-list writes are blocked.'
+  & $script:NodeExe automation/server.mjs
+  exit $LASTEXITCODE
+}
 
 try {
   $serviceTabsBody = @{

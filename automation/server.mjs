@@ -7,6 +7,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendLoopTestHistory, buildLoopTestReport, readLoopTestHistory } from "./loop_test.mjs";
 import { readDetailCoverageStatus } from "./detail_coverage.mjs";
 import { stageRealproCapture } from "./realpro_staged_capture.mjs";
+import { validationRequestAllowed } from "./realpro_validation_mode.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const SRC_DIR = path.join(ROOT, "src");
@@ -331,6 +332,12 @@ function currentCaptureProgress() {
 const server = http.createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", `http://${request.headers.host}`);
+    if (process.env.PROPERTY_LIST_REALPRO_VALIDATION === "1"
+      && url.pathname.startsWith("/api/")
+      && !validationRequestAllowed(url.pathname, request.method)) {
+      sendJson(response, 423, { error: "リアプロ別保存検証モードでは、この処理は実行できません。", code: "REALPRO_VALIDATION_ONLY" });
+      return;
+    }
     if (request.method === "OPTIONS") {
       sendOptions(response);
       return;
@@ -1084,6 +1091,7 @@ async function buildServerStatus() {
     ok: true,
     port: PORT,
     appVersion,
+    realproValidationMode: process.env.PROPERTY_LIST_REALPRO_VALIDATION === "1",
     csvSchemaVersion,
     docsAvailable: docs.every(Boolean),
     nodeVersion: process.versions.node,

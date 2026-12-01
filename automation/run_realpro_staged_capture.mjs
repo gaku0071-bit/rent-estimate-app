@@ -16,7 +16,9 @@ const criteriaJson = saved?.meta?.criteriaJson || saved?.realpro?.criteriaJson;
 if (!criteriaJson) throw new Error("Saved search criteria not found; no capture started");
 const base = "http://127.0.0.1:8765";
 const status = await (await fetch(`${base}/api/status`)).json();
-if (status.appVersion?.version !== "2026.12.01.8") throw new Error("Expected preview 2026.12.01.8; no capture started");
+if (status.appVersion?.version !== "2026.12.01.9" || status.realproValidationMode !== true) {
+  throw new Error("Expected preview 2026.12.01.9 in Realpro validation mode; no capture started");
+}
 const response = await fetch(`${base}/api/realpro-staged-recapture`, {
   method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ confirmation: "capture-to-separate-folder", expectedPages, criteriaJson }),
