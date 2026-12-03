@@ -10,7 +10,7 @@ async function request(route, body) {
 }
 try {
   const status = await request("/api/status");
-  if (status.appVersion?.version !== "2026.12.01.10" || status.realproValidationMode !== true) throw new Error("Expected preview .10 in validation mode");
+  if (status.appVersion?.version !== "2026.12.03.1" || status.realproValidationMode !== true) throw new Error("Expected preview 2026.12.03.1 in validation mode");
   let result;
   if (args.includes("--review")) result = await request(`/api/realpro-adoption-review?attempt=${encodeURIComponent(get("--review"))}`);
   else if (args.includes("--status")) result = await request("/api/realpro-adoption-status");

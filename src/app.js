@@ -9258,28 +9258,9 @@ function syncOpsCapturePageInput(source = null) {
 }
 
 async function fetchLatestCapture() {
-  const filenames = ["extension_capture.json", "chrome_capture.json", "capture.json"];
-  const captures = [];
-
-  for (const filename of filenames) {
-    const response = await fetch(`/data/${filename}?ts=${Date.now()}`);
-    if (response.ok) {
-      const data = await response.json();
-      const capturedAt = data?.capturedAt ?? data?.meta?.capturedAt ?? "";
-      captures.push({
-        filename: `data/${filename}`,
-        data,
-        capturedAtMs: Number.isFinite(Date.parse(capturedAt)) ? Date.parse(capturedAt) : 0,
-      });
-    }
-  }
-
-  if (captures.length) {
-    captures.sort((left, right) => right.capturedAtMs - left.capturedAtMs);
-    return captures[0];
-  }
-
-  throw new Error("data/chrome_capture.json または data/capture.json を取得できませんでした。npm startで起動しているか確認してください。");
+  const response = await fetch(`/api/latest-capture?ts=${Date.now()}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(await readErrorResponse(response));
+  return response.json();
 }
 
 function captureESeikatsuRoomCount(data = {}) {

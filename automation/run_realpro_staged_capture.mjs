@@ -16,7 +16,7 @@ async function request(route, options = {}) {
 }
 try {
   const status = await request("/api/status");
-  if (status.appVersion?.version !== "2026.12.01.10" || status.realproValidationMode !== true) throw new Error("Expected preview 2026.12.01.10 in validation mode");
+  if (status.appVersion?.version !== "2026.12.03.1" || status.realproValidationMode !== true) throw new Error("Expected preview 2026.12.03.1 in validation mode");
   if (!jobId) {
     if (!args.includes("--confirm-separate-capture") || !args.includes("--pages")) throw new Error("Use --pages N --confirm-separate-capture to START, or --job ID / --resume-last to CHECK only");
     const expectedPages = Number(get("--pages"));

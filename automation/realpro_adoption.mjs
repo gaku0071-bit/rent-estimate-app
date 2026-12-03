@@ -7,6 +7,7 @@ const hash = value => createHash("sha256").update(value).digest("hex");
 const bytes = value => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 const day = value => { const date = new Date(value); return Number.isNaN(+date) ? "" : `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`; };
 const journalName = "realpro-adoption-transaction.json";
+const checkError = (code, message) => Object.assign(new Error(message), { code });
 
 async function writeExclusive(file, value) {
   const handle = await fs.open(file, "wx");
@@ -36,11 +37,11 @@ export async function adoptionRecoveryRequired(dataDir) {
 
 export async function reviewRealproAdoption({ dataDir, attempt, validate, now = new Date() }) {
   if (!/^realpro-recapture-[a-zA-Z0-9-]+$/.test(attempt)) throw new Error("Invalid attempt");
-  if (await adoptionRecoveryRequired(dataDir)) throw new Error("Pending transaction requires recovery");
-  try {
-    await fs.lstat(path.join(dataDir, "extension_capture.json"));
-    throw new Error("Extension capture takes priority in the UI; inspect separately before adoption");
-  } catch (error) { if (error.code !== "ENOENT") throw error; }
+  if (await adoptionRecoveryRequired(dataDir)) throw checkError("ADOPTION_RECOVERY_REQUIRED", "Pending transaction requires recovery");
+  const extensionHash = await safeFile(dataDir, "extension_capture.json").then(hash).catch(error => {
+    if (error.code === "ENOENT") return null;
+    throw checkError("ADOPTION_EXTENSION_UNSAFE", "Extension file cannot be safely preserved");
+  });
   const directory = path.join(dataDir, attempt);
   const stat = await fs.lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink()
@@ -51,31 +52,32 @@ export async function reviewRealproAdoption({ dataDir, attempt, validate, now = 
   const candidate = JSON.parse(rawCandidate);
   if (report.status !== "ready-for-review" || report.adoptionDecision !== "not-adopted"
     || !report.originalFilesUnchanged || report.reasonCodes?.length
-    || !Number.isInteger(report.expectedPages) || report.expectedPages < 1 || report.expectedPages > 10000) throw new Error("Attempt is not reviewable");
-  if (day(report.completedAt) !== day(now) || day(candidate.meta?.realproCapturedAt || candidate.capturedAt) !== day(now)) throw new Error("List is not from today");
+    || !Number.isInteger(report.expectedPages) || report.expectedPages < 1 || report.expectedPages > 10000) throw checkError("ADOPTION_NOT_REVIEWABLE", "Attempt is not reviewable");
+  if (day(report.completedAt) !== day(now) || day(candidate.meta?.realproCapturedAt || candidate.capturedAt) !== day(now)) throw checkError("ADOPTION_STALE_LIST", "List is not from today");
   const validation = validate(candidate, report.expectedPages);
   if (!validation.matches || validation.reasonCodes.length || validation.displayedTotals.length !== 1
-    || validation.signedDisplayDifference !== 0 || validation.pageRows !== validation.uniqueRooms) throw new Error("Candidate reconciliation failed");
+    || validation.signedDisplayDifference !== 0 || validation.pageRows !== validation.uniqueRooms) throw checkError("ADOPTION_RECONCILIATION_FAILED", "Candidate reconciliation failed");
   const originalHashes = {};
   let original;
   for (const name of names) {
     const backup = await safeFile(directory, `original-${name}`);
     const current = await safeFile(dataDir, name);
-    if (hash(backup) !== hash(current)) throw new Error("Original changed after capture");
+    if (hash(backup) !== hash(current)) throw checkError("ADOPTION_ORIGINAL_CHANGED", "Original changed after capture");
     originalHashes[name] = hash(current);
     if (name === names[0]) original = JSON.parse(current);
   }
   const criteria = candidate.meta?.criteriaJson ?? candidate.realpro?.criteriaJson;
   const oldCriteria = original.meta?.criteriaJson ?? original.realpro?.criteriaJson;
-  if (!criteria || JSON.stringify(JSON.parse(criteria)) !== JSON.stringify(JSON.parse(oldCriteria))) throw new Error("Criteria mismatch");
+  if (!criteria || JSON.stringify(JSON.parse(criteria)) !== JSON.stringify(JSON.parse(oldCriteria))) throw checkError("ADOPTION_CRITERIA_MISMATCH", "Criteria mismatch");
   const previousTransaction = await fs.readFile(path.join(dataDir, journalName)).then(hash).catch(error => {
     if (error.code === "ENOENT") return "none";
     throw error;
   });
-  const approvalToken = hash(JSON.stringify([attempt, hash(rawReport), hash(rawCandidate), originalHashes, previousTransaction]));
+  const approvalToken = hash(JSON.stringify([attempt, hash(rawReport), hash(rawCandidate), originalHashes, previousTransaction, extensionHash]));
   return { public: { attempt, approvalToken, expectedPages: report.expectedPages, rooms: validation.uniqueRooms,
     completedAt: report.completedAt, originalFilesUnchanged: true, sameSnapshotProven: false,
-    requiresAcknowledgement: "accept-unproven-snapshot", adoptionDecision: "not-adopted" },
+    requiresAcknowledgement: "accept-unproven-snapshot", adoptionDecision: "not-adopted",
+    extensionCapturePresent: extensionHash !== null, selectedCaptureAfterAdoption: "data/chrome_capture.json" },
     original, candidate, validation, originalHashes };
 }
 
@@ -125,7 +127,8 @@ export async function adoptRealproCapture({ dataDir, attempt, approvalToken, ack
     sortConsistent: true, toleranceRooms: 1, matches: true };
   const data = { ...original, capturedAt, realproDetails: [],
     meta: { ...original.meta, realproCapturedAt: capturedAt, criteriaJson: candidate.meta.criteriaJson,
-      realproSearchSessionId: session, stagedAdoption: { attempt, sameSnapshotProven: false, acceptedAt: new Date().toISOString() } },
+      realproSearchSessionId: session, stagedAdoption: { attempt, sameSnapshotProven: false, acceptedAt: new Date().toISOString(),
+        captureSource: "chrome_capture.json", searchSessionId: session } },
     realpro: { ...candidate.realpro, rooms, pageCaptures: pages, chunked: true,
       chunkMeta: { expectedPages: pages.length, accumulatedPages: pages.length, accumulatedRooms: rooms.length,
         complete: true, endReached: true, detectedLastPage: pages.length, historicalPages: pages.length,

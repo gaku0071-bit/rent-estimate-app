@@ -1,0 +1,2 @@
+d141526c6d60c59ad7aaa52599cadf9800ae539cb41de686bb619730a075808d  property-list-automation-windows-2026.12.03.1.exe
+39d8d6dfcdb085fb738b4ba93cf46bdf07e0f8277c6fcb5adc8c635848cc1961  property-list-automation-windows-2026.12.03.1-preview.zip

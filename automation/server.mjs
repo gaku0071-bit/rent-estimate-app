@@ -9,6 +9,7 @@ import { readDetailCoverageStatus } from "./detail_coverage.mjs";
 import { stageRealproCapture } from "./realpro_staged_capture.mjs";
 import { validationRequestAllowed } from "./realpro_validation_mode.mjs";
 import { createCaptureJobs } from "./realpro_capture_jobs.mjs";
+import { readSelectedCapture } from "./capture_source_selection.mjs";
 import { reviewRealproAdoption, adoptRealproCapture, adoptionRecoveryRequired, recoverRealproAdoption, readAdoptionStatus } from "./realpro_adoption.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -337,7 +338,7 @@ function currentCaptureProgress() {
 const server = http.createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? "/", `http://${request.headers.host}`);
-    if (/^\/api\/realpro-(?:staged-|adopt)/.test(url.pathname)
+    if ((/^\/api\/realpro-(?:staged-|adopt)/.test(url.pathname) || url.pathname === "/api/latest-capture")
       && ((request.headers.origin && ![`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`].includes(request.headers.origin))
         || request.headers["sec-fetch-site"] === "cross-site")) {
       sendJson(response, 403, { error: "別サイトからの検証・採用操作は許可されません。" });
@@ -413,7 +414,27 @@ const server = http.createServer(async (request, response) => {
         const review = await reviewRealproAdoption({ dataDir: DATA_DIR, attempt: url.searchParams.get("attempt") || "",
           validate: (data, expected) => summarizeRepairData(data, expected, data, () => null) });
         sendJson(response, 200, review.public);
-      } catch { sendJson(response, 409, { error: "採用前点検を通過しませんでした。原本は変更していません。" }); }
+      } catch (error) {
+        const reasons = {
+          ADOPTION_RECOVERY_REQUIRED: "採用処理の復元確認が必要です。",
+          ADOPTION_EXTENSION_UNSAFE: "拡張データを安全に保持できるか確認が必要です。",
+          ADOPTION_NOT_REVIEWABLE: "別保存候補の完了状態を確認できません。",
+          ADOPTION_STALE_LIST: "別保存候補が当日の一覧ではありません。",
+          ADOPTION_RECONCILIATION_FAILED: "候補の件数・ページ・重複の照合を通過しませんでした。",
+          ADOPTION_ORIGINAL_CHANGED: "取得時の退避と現在の原本が一致しません。",
+          ADOPTION_CRITERIA_MISMATCH: "検索条件が一致しません。",
+        };
+        const code = Object.hasOwn(reasons, error.code) ? error.code : "ADOPTION_REVIEW_FAILED";
+        sendJson(response, 409, { error: "採用前点検を通過しませんでした。原本は変更していません。", code,
+          detail: reasons[code] || "必要な保存ファイル・形式を確認してください。" });
+      }
+      return;
+    }
+
+    if (url.pathname === "/api/latest-capture" && request.method === "GET") {
+      try { sendJson(response, 200, await readSelectedCapture(DATA_DIR)); }
+      catch (error) { sendJson(response, error.code === "ENOENT" ? 404 : 409, { code: error.code === "CAPTURE_SOURCE_INVALID" ? error.code : "CAPTURE_READ_FAILED",
+        error: "保存一覧の読み込み先を確認できません。旧データへの自動切替は行いません。" }); }
       return;
     }
 
@@ -2877,26 +2898,18 @@ function stopActiveESeikatsuCacheCapture() {
 }
 
 async function mergeLatestCaptureWithESeikatsuCache() {
-  const captureCandidates = ["extension_capture.json", "chrome_capture.json"];
-  let capturePath = path.join(DATA_DIR, "chrome_capture.json");
-  let data = {};
-  for (const filename of captureCandidates) {
-    const candidatePath = path.join(DATA_DIR, filename);
-    try {
-      data = JSON.parse(await fs.readFile(candidatePath, "utf8"));
-      capturePath = candidatePath;
-      break;
-    } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
-    }
-  }
+  const selected = await readSelectedCapture(DATA_DIR, "merge");
+  const capturePath = path.join(ROOT, selected.filename);
+  const data = selected.data;
 
   const merged = await mergeESeikatsuCache(data);
   if (merged.eSeikatsuCache?.used) {
     await fs.mkdir(DATA_DIR, { recursive: true });
     await writeJsonAtomically(capturePath, merged.data);
-    const companionPath = path.join(DATA_DIR, capturePath.endsWith("extension_capture.json") ? "chrome_capture.json" : "extension_capture.json");
-    await writeJsonAtomically(companionPath, merged.data);
+    if (selected.selectionReason !== "approved-adoption") {
+      const companionPath = path.join(DATA_DIR, capturePath.endsWith("extension_capture.json") ? "chrome_capture.json" : "extension_capture.json");
+      await writeJsonAtomically(companionPath, merged.data);
+    }
   }
 
   return {
