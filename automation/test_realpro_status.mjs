@@ -8,6 +8,12 @@ const context = vm.createContext({});
 vm.runInContext(code, context);
 const blocked = vm.runInContext("realproBlockedDetailStatus", context);
 const rowStatus = vm.runInContext("realproRoomRowStatus", context);
+const availability = vm.runInContext("realproDetailAvailabilityStatus", context);
+assert.equal(availability("状態\t空室\n備考\t募集しています"), "空室");
+assert.equal(availability("現況\n退去予定 (12月末)"), "退去予定");
+assert.equal(availability("備考\t空室あり"), "");
+assert.equal(availability("状態\t空室 商談中"), "商談中");
+assert.equal(availability("状態\t空室\n契約種別\t定期借家"), "定期借家");
 
 assert.equal(blocked("状態\t空室 商談中\n入居可能時期\t2026年10月中旬"), "商談中");
 assert.equal(blocked("状態\t退去予定 (退去予定日:2026年11月01日) 商談中\n入居可能時期\t相談"), "商談中");

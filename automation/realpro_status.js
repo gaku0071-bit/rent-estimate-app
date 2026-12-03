@@ -23,6 +23,21 @@ function realproBlockedDetailStatus(text) {
   return '';
 }
 
+function realproDetailAvailabilityStatus(text) {
+  const blocked = realproBlockedDetailStatus(text);
+  if (blocked) return blocked;
+  const lines = String(text || '').normalize('NFKC').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = lines[index].match(/^(?:募集状況|募集状態|現況|状態)\s*[:：]?\s*(.*)$/);
+    if (!match) continue;
+    const value = match[1] || lines[index + 1] || '';
+    if (/満室|成約|入居中|申込|商談|審査|停止|終了|他決/.test(value)) return '';
+    const status = value.match(/退去予定|空室/);
+    if (status) return status[0];
+  }
+  return '';
+}
+
 function realproRoomRowStatus(statusText, rowText) {
   const current = String(statusText || '').normalize('NFKC').trim();
   const row = String(rowText || '').normalize('NFKC');

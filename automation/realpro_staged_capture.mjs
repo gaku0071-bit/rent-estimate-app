@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import CandidatePolicy from "../src/realpro_candidate_policy.cjs";
 
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 
@@ -60,6 +61,9 @@ export async function stageRealproCapture({ dataDir, expectedPages, criteriaJson
     }
     const validation = validate(assembled, expectedPages);
     report.validation = validation;
+    report.candidateReadiness = CandidatePolicy.prepare(assembled, expectedPages).assessment;
+    report.candidateStatus = report.candidateReadiness.canBuildCandidates
+      ? (report.candidateReadiness.fullCountReconciled ? "ready-for-review" : "ready-for-candidates") : "blocked";
     report.reasonCodes.push(...validation.reasonCodes);
     if (validation.displayedTotals.length !== 1) report.reasonCodes.push("DISPLAY_TOTAL_CHANGED");
     report.status = report.reasonCodes.length ? "rejected" : "ready-for-review";

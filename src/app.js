@@ -2498,32 +2498,45 @@ function formatOpsESeikatsuStatus() {
   return "確認中";
 }
 
+function realproCandidateCoverageReady(coverage) {
+  return Boolean(coverage?.canBuildCandidates || coverage?.isFull);
+}
+
+function candidateScopeWarning(coverage = currentImportMeta?.realproCoverage) {
+  if (!coverage?.candidateScopeLimited) return "";
+  const scope=currentImportMeta?.candidateScope;
+  const period=scope?.captureStartedAt && scope?.captureCompletedAt ? ` 取得期間${formatDateTime(scope.captureStartedAt)}〜${formatDateTime(scope.captureCompletedAt)}。` : ` 保存時刻${currentImportMeta?.capturedAt || "不明"}。`;
+  return `取得済み範囲の候補です。全件一致・網羅性は未確認（表示${coverage.candidateAssessment?.finalDisplayedTotal ?? "不明"}戸 / 保存一意${coverage.candidateAssessment?.uniqueRooms ?? coverage.fetched}戸 / 差${coverage.candidateAssessment?.signedDisplayDifference ?? "不明"}戸 / 保留${coverage.candidateAssessment?.heldRoomCount || 0}戸）。${period}未確認の部屋は候補に含めません。`;
+}
+
 function currentCoverageState() {
   const realproCoverage = currentImportMeta?.realproCoverage;
   const eSeikatsuCoverage = currentImportMeta?.eSeikatsuCoverage;
-  const realproIncomplete = Boolean(hasLoadedCaptureData && realproCoverage?.hasTotal && !realproCoverage.isFull);
+  const realproIncomplete = Boolean(hasLoadedCaptureData && !realproCandidateCoverageReady(realproCoverage));
+  const realproLimited = Boolean(realproCoverage?.candidateScopeLimited);
   const eSeikatsuIncomplete = Boolean(hasLoadedCaptureData && !eSeikatsuCoverage?.isFull);
   const hasIncompleteData = Boolean(realproIncomplete || eSeikatsuIncomplete);
   const shortLabel = eSeikatsuIncomplete
     ? "いい生活確認中"
     : realproIncomplete
     ? "リアプロ取得途中"
-    : "完了";
+    : realproLimited ? "取得済み範囲の候補" : "完了";
   return {
     realproCoverage,
     eSeikatsuCoverage,
     realproIncomplete,
+    realproLimited,
     eSeikatsuIncomplete,
     hasIncompleteData,
     shortLabel,
-    title: hasIncompleteData ? shortLabel : "候補リスト作成完了",
+    title: hasIncompleteData || realproLimited ? shortLabel : "候補リスト作成完了",
     reasonText: eSeikatsuIncomplete
       ? "いい生活を確認中です。確認が終わるまで建物名・号室の候補リストは表示しません。"
       : realproIncomplete
       ? (captureIsRunning
         ? "指定ページの候補を先に表示しながら、残りページを軽量取得しています。前回候補は保持されます。"
         : "リアプロ一覧は取得途中です。再開すると未取得ページから続行し、候補を追加・更新します。")
-      : "リアプロ取得といい生活確認が完了しています。",
+      : realproLimited ? candidateScopeWarning(realproCoverage) : "リアプロ取得といい生活確認が完了しています。",
   };
 }
 
@@ -2969,7 +2982,7 @@ function showCaptureStoppedPopup(message = "", stage = "list", options = {}) {
   const requiresNewList = stage === "list" && String(message).includes("一覧の再取得が必要");
   const snapshot = captureResumeSnapshot();
   const position = captureResumePosition(snapshot);
-  const coverageBlocked = Boolean(snapshot.requiredPages && snapshot.nextPage > snapshot.requiredPages && !currentImportMeta?.realproCoverage?.isFull);
+  const coverageBlocked = Boolean(snapshot.requiredPages && snapshot.nextPage > snapshot.requiredPages && !realproCandidateCoverageReady(currentImportMeta?.realproCoverage));
   const canResumeRealpro = ["list", "details"].includes(stage);
   lastCaptureStop = {
     message: String(message || ""),
@@ -3498,6 +3511,7 @@ function renderCandidateCoverageNote(displayRows = []) {
   const coverageState = currentCoverageState();
   const firstRealproUrl = displayRows.find((row) => row.realproUrl)?.realproUrl || "";
   const notes = [];
+  if (coverageState.realproLimited) notes.push(`<span class="status-warn-inline">${escapeHtml(candidateScopeWarning())}</span>`);
   if (candidateListWaitingForESeikatsu()) {
     notes.push(`
       <div class="candidate-estimate-card">
@@ -3643,10 +3657,10 @@ function csvExportScopeText(label) {
     作業対象CSV: "作業対象のみ。画面の表示区分・結果検索は反映しない",
     確認用CSV: "確認後判断のみ。画面の表示区分・結果検索は反映しない",
     候補CSV: "候補全体。画面の表示区分・結果検索は反映しない",
-    全件CSV: "除外も含む全件。画面の表示区分・結果検索は反映しない",
+    全件CSV: "取得済み範囲の除外も含む。検索結果全体の網羅性を意味しない",
     詳細未確認CSV: "詳細未確認のみ。画面の表示区分・結果検索は反映しない",
   };
-  return scopes[label] ?? "指定CSV条件で出力";
+  return [scopes[label] ?? "指定CSV条件で出力", candidateScopeWarning()].filter(Boolean).join(" / ");
 }
 
 function candidateBreakdownText(rows) {
@@ -5357,7 +5371,7 @@ function buildCandidateRows(options = {}) {
     .map((room) => applyManualDetailReview(room));
   const sourceESeikatsuRooms = importedESeikatsuRooms.length ? importedESeikatsuRooms : eSeikatsuRooms;
   const realproCoverage = currentImportMeta?.realproCoverage;
-  if (hasLoadedCaptureData && realproCoverage?.hasTotal && !realproCoverage.isFull) {
+  if (hasLoadedCaptureData && realproCoverage && !realproCandidateCoverageReady(realproCoverage)) {
     latestStats = {
       total: sourceRealproRooms.length,
       shown: 0,
@@ -5381,10 +5395,14 @@ function buildCandidateRows(options = {}) {
       let relatedESeikatsuUrl = eRoom?.url ?? "";
       let type = "新規登録候補";
       let status = "未登録";
-      let note = appendNote(adJudge.note, manualDetailReviewNote(room));
+      let note = appendNote(appendNote(adJudge.note, manualDetailReviewNote(room)), candidateScopeWarning());
       let matchStatus = eRoom ? "リアプロ・いい生活 完全一致" : "リアプロのみ";
 
-      if (isJOneManagementCompany(room)) {
+      if (currentImportMeta?.realproCoverage?.candidateScopeLimited
+        && !RealproCandidatePolicy.detailReady(room, currentImportMeta.capturedAt, DETAIL_RULE_VERSION)) {
+        type = "詳細未確認・除外";
+        note = appendNote(note, "取得済み範囲の候補は、一覧取得後の詳細・空室確認が必要");
+      } else if (isJOneManagementCompany(room)) {
         type = "ジェイワン管理物件除外";
         note = appendNote(note, `管理会社「${normalizedManagementCompany(room)}」は候補対象外`);
       } else if (isLeopalaceManagementCompany(room)) {
@@ -5544,7 +5562,8 @@ function buildActiveLayoutStatus(realproByKey, sourceESeikatsuRooms) {
       const realproRoom = realproByKey.get(roomKey(room));
       const realproStatus = realproRoom?.status ?? "";
       const applicationCount = Number(realproRoom?.applicationCount ?? 0);
-      const explicitlyNotRecruiting = Boolean(realproRoom) && (
+      const explicitlyNotRecruiting = Boolean(realproRoom)
+        && (!currentImportMeta?.realproCoverage?.candidateScopeLimited || RealproCandidatePolicy.detailObserved(realproRoom,currentImportMeta.capturedAt,DETAIL_RULE_VERSION)) && (
         applicationCount > 0 || /(申込あり|商談中|審査中|募集停止|募集終了|満室|成約|他決)/.test(realproStatus)
       );
       const recruiting = Boolean(realproRoom) && !explicitlyNotRecruiting
@@ -6026,6 +6045,8 @@ function mergeRealproDetails(rooms, details) {
       applicationCountReason: detail.applicationCountReason ?? room.applicationCountReason ?? "",
       detailCaptureStatus: detail.detailCaptureStatus ?? room.detailCaptureStatus ?? "",
       detailRuleVersion: detail.detailRuleVersion ?? room.detailRuleVersion ?? "",
+      detailCheckedAt: detail.detailCheckedAt ?? room.detailCheckedAt ?? "",
+      detailAvailabilityStatus: detail.detailAvailabilityStatus ?? room.detailAvailabilityStatus ?? "",
       detailCaptureReason: detail.detailCaptureReason ?? room.detailCaptureReason ?? "",
       detailHttpStatus: detail.detailHttpStatus ?? room.detailHttpStatus ?? "",
       detailTextLength: Number(detail.detailTextLength ?? room.detailTextLength ?? 0),
@@ -6072,6 +6093,8 @@ function normalizeRealproDetail(detail) {
     equipment: normalizeEquipmentList(detail.equipment ?? parsedDetail.equipment ?? []),
     detailCaptureStatus: detail.detailCaptureStatus ?? "",
     detailRuleVersion: detail.detailRuleVersion ?? "",
+    detailCheckedAt: detail.detailCheckedAt ?? "",
+    detailAvailabilityStatus: detail.detailAvailabilityStatus ?? "",
     detailCaptureReason: detail.detailCaptureReason ?? "",
     detailHttpStatus: detail.detailHttpStatus ?? detail.status ?? "",
     detailTextLength: Number(detail.detailTextLength ?? 0),
@@ -6109,6 +6132,8 @@ function normalizeRealproRoom(room) {
     applicationCountReason: room.applicationCountReason ?? "",
     detailCaptureStatus: room.detailCaptureStatus ?? "",
     detailRuleVersion: room.detailRuleVersion ?? "",
+    detailCheckedAt: room.detailCheckedAt ?? "",
+    detailAvailabilityStatus: room.detailAvailabilityStatus ?? "",
     detailCaptureReason: room.detailCaptureReason ?? "",
     detailHttpStatus: room.detailHttpStatus ?? "",
     detailTextLength: Number(room.detailTextLength ?? 0),
@@ -7917,7 +7942,7 @@ function fastDetailTargetRoomIds(options = {}) {
     .map((value) => String(value || "").trim())
     .filter(Boolean));
   const limitToRequestedRooms = requestedRoomIds.size > 0;
-  const includeAlreadyChecked = Boolean(options.includeAlreadyChecked);
+  const includeAlreadyChecked = Boolean(options.includeAlreadyChecked || currentImportMeta?.realproCoverage?.candidateScopeLimited);
 
   return [...new Set(sourceRealproRooms
     .filter((room) => !limitToRequestedRooms || requestedRoomIds.has(String(room.realproRoomId || "").trim()))
@@ -8335,7 +8360,7 @@ async function handleRealproPriorityThenBackgroundRun(options = {}) {
       for (const roomId of result?.realproChunkCache?.changedRoomIds || []) changedRoomIds.add(String(roomId));
     }
 
-    if (!currentImportMeta?.realproCoverage?.isFull) {
+    if (!realproCandidateCoverageReady(currentImportMeta?.realproCoverage)) {
       throw new Error(`${currentImportMeta?.realproCoverage?.statusText || "リアプロ一覧の全件取得を確認できませんでした。"} 詳細確認と正式CSVは開始しません。`);
     }
 
@@ -8502,27 +8527,27 @@ async function handleRealproFullCaptureRun(options = {}) {
       importCaptureData(result.data, result.filename ?? "data/chrome_capture.json");
       requiredPages = realproRequiredPagesForOps();
 
-      if (currentImportMeta?.realproCoverage?.isFull) break;
+      if (realproCandidateCoverageReady(currentImportMeta?.realproCoverage)) break;
       startPage = opsFirstMissingRealproPage();
       if (realproStartPage) realproStartPage.value = String(startPage);
       saveSearchConditions();
       renderCapturePlan();
     }
 
-    if (!currentImportMeta?.realproCoverage?.isFull && requiredPages > 0
+    if (!realproCandidateCoverageReady(currentImportMeta?.realproCoverage) && requiredPages > 0
       && Number(currentImportMeta?.realproCoverage?.capturedPages || 0) >= requiredPages) {
       await repairSavedRealproBoundaries();
     }
-    if (!currentImportMeta?.realproCoverage?.isFull) {
+    if (!realproCandidateCoverageReady(currentImportMeta?.realproCoverage)) {
       throw new Error(`${currentImportMeta?.realproCoverage?.statusText || "リアプロ全ページ取得が完了していません。"} 再実行すると未取得ページから再開します。`);
     }
 
-    importStatus.textContent = `リアプロ全${requiredPages || currentImportMeta.realproCoverage.capturedPages}ページの軽量取得が完了しました。いい生活と照合し、候補だけ詳細確認します。`;
+    importStatus.textContent = candidateScopeWarning() || `リアプロ指定${requiredPages || currentImportMeta.realproCoverage.capturedPages}ページの軽量取得が完了しました。いい生活と照合し、候補だけ詳細確認します。`;
     updateWorkflowMonitor({
       state: "running",
       stage: "details",
       title: "候補対象だけ詳細確認中",
-      text: "全ページ取得といい生活照合が完了しました。候補になり得る部屋だけWEB広告・申込件数・ADを確認します。",
+      text: candidateScopeWarning() || "指定ページ取得といい生活照合が完了しました。候補になり得る部屋だけWEB広告・申込件数・ADを確認します。",
       nextAction: "候補詳細を確認中",
     });
     const targetIds = fastDetailTargetRoomIds();
@@ -9594,6 +9619,7 @@ function importCaptureData(data, filename = "取得JSON") {
       criteriaText: data.meta?.criteriaText ?? selectedConditionText(),
       realproListSort: String(data.realpro?.listSort || ""),
       realproSearchSessionId: String(data.realpro?.chunkMeta?.searchSessionId || data.meta?.realproSearchSessionId || ""),
+      candidateScope: data.meta?.candidateScope || null,
     };
     const rawExpectedStats = data.meta?.expectedStats ?? data.expectedStats ?? null;
     const expectedStats = isDefaultSearchCriteria() ? rawExpectedStats : null;
@@ -9619,8 +9645,9 @@ function importCaptureData(data, filename = "取得JSON") {
     const parsedRealproRooms = dedupeImportedRooms(parsedRealpro.rooms);
     const parsedESeikatsuRooms = dedupeImportedRooms(parsedESeikatsu.rooms);
     const parsedRealproDetails = realproDetailArray.map(normalizeRealproDetail);
+    const candidateInput = typeof RealproCandidatePolicy === "undefined" ? null : RealproCandidatePolicy.prepare({realpro:{...data.realpro,rooms:currentRealproArray,pageCaptures:realproPages}},Number(data.realpro?.chunkMeta?.expectedPages || realproPagerTotalPages(realproPages) || 0));
     const baseRealproRooms = currentRealproArray.length
-      ? currentRealproArray.map(normalizeRealproRoom)
+      ? (candidateInput?.rooms || currentRealproArray).map(normalizeRealproRoom)
       : (realproSearchSessionId ? [] : parsedRealproRooms);
     importedRealproRooms = mergeRealproDetails(baseRealproRooms, parsedRealproDetails);
     importedESeikatsuRooms = dedupeImportedRooms(eSeikatsuArray.length ? eSeikatsuArray.map(normalizeESeikatsuRoom) : parsedESeikatsuRooms);
@@ -9631,6 +9658,12 @@ function importCaptureData(data, filename = "取得JSON") {
       Number(data.realpro?.chunkMeta?.expectedPages || 0),
       currentRealproArray
     );
+    if (candidateInput) {
+      currentImportMeta.realproCoverage.candidateAssessment = candidateInput.assessment;
+      currentImportMeta.realproCoverage.canBuildCandidates = candidateInput.assessment.canBuildCandidates;
+      currentImportMeta.realproCoverage.candidateScopeLimited = candidateInput.assessment.canBuildCandidates && !candidateInput.assessment.fullCountReconciled;
+      currentImportMeta.realproCoverage.isFull = currentImportMeta.realproCoverage.isFull && candidateInput.assessment.fullCountReconciled;
+    }
     currentImportMeta.eSeikatsuCoverage = buildESeikatsuCoverageSummary(importedESeikatsuRooms, eSeikatsuApiPages, currentImportMeta.eSeikatsuCache);
     const matchSummary = buildRoomMatchSummary(importedRealproRooms, importedESeikatsuRooms);
     currentImportMeta.roomMatchSummary = matchSummary;
@@ -9963,6 +9996,15 @@ function buildESeikatsuCoverageSummary(eSeikatsuRooms = [], apiPageCaptures = []
 }
 
 function buildRealproCoverageSummary(rawText, realproRooms = [], pageCaptures = [], expectedPages = 0, sourceRooms = []) {
+  const strict = buildRealproStrictCoverageSummary(rawText, realproRooms, pageCaptures, expectedPages, sourceRooms);
+  if (typeof RealproCandidatePolicy === "undefined") return strict;
+  const assessment = RealproCandidatePolicy.prepare({realpro:{rooms:sourceRooms.length?sourceRooms:realproRooms,pageCaptures}},Number(expectedPages || strict.requiredPages || 0)).assessment;
+  return {...strict,isFull:strict.isFull && assessment.fullCountReconciled,canBuildCandidates:assessment.canBuildCandidates,
+    candidateScopeLimited:assessment.canBuildCandidates && !assessment.fullCountReconciled,candidateAssessment:assessment,
+    statusText:assessment.canBuildCandidates && !assessment.fullCountReconciled ? "取得済み範囲の候補作成可（全件一致・網羅性は未確認）" : strict.statusText};
+}
+
+function buildRealproStrictCoverageSummary(rawText, realproRooms = [], pageCaptures = [], expectedPages = 0, sourceRooms = []) {
   const roomCountTolerance = 1;
   const count = extractRealproResultCount(rawText);
   const fetched = realproRooms.length;
@@ -10101,7 +10143,9 @@ function realproCoverageBlockingText() {
     return `リアプロ取得ページのDOM取得戸数が0件のページがあります: ${formatNumberList(zeroRoomPages)}ページ。取りこぼしの可能性があるため、実務用CSVは出力できません。該当ページを確認して再取得してください。`;
   }
   const coverage = currentImportMeta?.realproCoverage;
-  if (!coverage?.hasTotal || coverage.isFull) return "";
+  if (realproCandidateCoverageReady(coverage)) return "";
+  if (coverage?.canBuildCandidates === false) return `リアプロのページ・行・IDの整合性を確認できません。${coverage.candidateAssessment?.blockingCodes?.join(" / ") || "取得データを確認してください。"}`;
+  if (!coverage?.hasTotal) return "";
   return `${coverage.statusText}。実務ではリアプロ検索結果全体の空室確認が必要なため、表示中CSV・作業対象CSV・確認用CSV・候補CSVは出力できません。検索条件を絞るか、リアプロ取得ページ数を${coverage.requiredPages || "必要"}ページ目安まで増やして再取得してください。`;
 }
 
@@ -10752,7 +10796,7 @@ function renderOpsLastSavedCsv(files = []) {
   setOpsText("opsLastRunTitle", latestServerCsvForOps.savedTitle);
   setOpsText("opsLastRunDate", latestServerCsvForOps.date);
   const coverage = currentImportMeta?.realproCoverage;
-  const realproIncomplete = Boolean(hasLoadedCaptureData && coverage?.hasTotal && !coverage.isFull);
+  const realproIncomplete = Boolean(hasLoadedCaptureData && !realproCandidateCoverageReady(coverage));
   const eSeikatsuIncomplete = Boolean(hasLoadedCaptureData && !currentImportMeta?.eSeikatsuCoverage?.isFull);
   const hasIncompleteData = Boolean(realproIncomplete || eSeikatsuIncomplete);
   setOpsText("opsCsvState", hasIncompleteData ? "未完成" : "作成可能");
@@ -11228,7 +11272,7 @@ document.querySelector("#opsSecondaryAction")?.addEventListener("click", () => {
   if (hasLoadedCaptureData) {
     const realproCoverage = currentImportMeta?.realproCoverage;
     const eSeikatsuCoverage = currentImportMeta?.eSeikatsuCoverage;
-    const needsMoreCapture = Boolean((realproCoverage?.hasTotal && !realproCoverage.isFull) || !eSeikatsuCoverage?.isFull);
+    const needsMoreCapture = Boolean(!realproCandidateCoverageReady(realproCoverage) || !eSeikatsuCoverage?.isFull);
     if (needsMoreCapture) {
       handleOpsRunCaptureClick();
       return;

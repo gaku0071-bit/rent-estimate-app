@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import CandidatePolicy from "../src/realpro_candidate_policy.cjs";
 
 const names = ["chrome_capture.json", "realpro_chunk_cache.json"];
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -35,7 +36,8 @@ export async function adoptionRecoveryRequired(dataDir) {
   } catch (error) { if (error.code === "ENOENT") return false; return true; }
 }
 
-export async function reviewRealproAdoption({ dataDir, attempt, validate, now = new Date() }) {
+export async function reviewRealproAdoption({ dataDir, attempt, validate, now = new Date(), mode = "full-list" }) {
+  if (!["full-list","candidate-workset"].includes(mode)) throw new Error("Invalid review mode");
   if (!/^realpro-recapture-[a-zA-Z0-9-]+$/.test(attempt)) throw new Error("Invalid attempt");
   if (await adoptionRecoveryRequired(dataDir)) throw checkError("ADOPTION_RECOVERY_REQUIRED", "Pending transaction requires recovery");
   const extensionHash = await safeFile(dataDir, "extension_capture.json").then(hash).catch(error => {
@@ -50,13 +52,15 @@ export async function reviewRealproAdoption({ dataDir, attempt, validate, now = 
   const rawCandidate = await safeFile(directory, "candidate.json");
   const report = JSON.parse(rawReport);
   const candidate = JSON.parse(rawCandidate);
-  if (report.status !== "ready-for-review" || report.adoptionDecision !== "not-adopted"
-    || !report.originalFilesUnchanged || report.reasonCodes?.length
+  if (!(mode === "candidate-workset" ? ["ready-for-review","rejected"].includes(report.status) : report.status === "ready-for-review") || report.adoptionDecision !== "not-adopted"
+    || !report.originalFilesUnchanged || (mode === "full-list" && report.reasonCodes?.length)
     || !Number.isInteger(report.expectedPages) || report.expectedPages < 1 || report.expectedPages > 10000) throw checkError("ADOPTION_NOT_REVIEWABLE", "Attempt is not reviewable");
   if (day(report.completedAt) !== day(now) || day(candidate.meta?.realproCapturedAt || candidate.capturedAt) !== day(now)) throw checkError("ADOPTION_STALE_LIST", "List is not from today");
   const validation = validate(candidate, report.expectedPages);
-  if (!validation.matches || validation.reasonCodes.length || validation.displayedTotals.length !== 1
-    || validation.signedDisplayDifference !== 0 || validation.pageRows !== validation.uniqueRooms) throw checkError("ADOPTION_RECONCILIATION_FAILED", "Candidate reconciliation failed");
+  const candidatePolicy = CandidatePolicy.prepare(candidate, report.expectedPages);
+  if (mode === "candidate-workset" ? !candidatePolicy.assessment.canBuildCandidates
+    : (!validation.matches || validation.reasonCodes.length || validation.displayedTotals.length !== 1
+      || validation.signedDisplayDifference !== 0 || validation.pageRows !== validation.uniqueRooms)) throw checkError("ADOPTION_RECONCILIATION_FAILED", "Candidate reconciliation failed");
   const originalHashes = {};
   let original;
   for (const name of names) {
@@ -73,12 +77,13 @@ export async function reviewRealproAdoption({ dataDir, attempt, validate, now = 
     if (error.code === "ENOENT") return "none";
     throw error;
   });
-  const approvalToken = hash(JSON.stringify([attempt, hash(rawReport), hash(rawCandidate), originalHashes, previousTransaction, extensionHash]));
+  const approvalToken = hash(JSON.stringify([attempt, hash(rawReport), hash(rawCandidate), originalHashes, previousTransaction, extensionHash, mode]));
   return { public: { attempt, approvalToken, expectedPages: report.expectedPages, rooms: validation.uniqueRooms,
     completedAt: report.completedAt, originalFilesUnchanged: true, sameSnapshotProven: false,
-    requiresAcknowledgement: "accept-unproven-snapshot", adoptionDecision: "not-adopted",
+    requiresAcknowledgement: mode === "candidate-workset" ? "accept-candidate-workset" : "accept-unproven-snapshot", adoptionDecision: "not-adopted",
+    mode, candidateReadiness: candidatePolicy.assessment,
     extensionCapturePresent: extensionHash !== null, selectedCaptureAfterAdoption: "data/chrome_capture.json" },
-    original, candidate, validation, originalHashes };
+    original, candidate, validation, originalHashes, candidatePolicy, sourceReport: report };
 }
 
 export async function recoverRealproAdoption({ dataDir, writeJson }) {
@@ -112,24 +117,27 @@ export async function recoverRealproAdoption({ dataDir, writeJson }) {
   return { state: journal.state, backup: journal.backup };
 }
 
-export async function adoptRealproCapture({ dataDir, attempt, approvalToken, acknowledgement, validate, writeJson, replace = (from, to) => fs.rename(from, to) }) {
-  if (acknowledgement !== "accept-unproven-snapshot") throw new Error("Snapshot limitation must be acknowledged");
-  const review = await reviewRealproAdoption({ dataDir, attempt, validate });
+export async function adoptRealproCapture({ dataDir, attempt, approvalToken, acknowledgement, validate, writeJson, mode = "full-list", replace = (from, to) => fs.rename(from, to) }) {
+  if (acknowledgement !== (mode === "candidate-workset" ? "accept-candidate-workset" : "accept-unproven-snapshot")) throw new Error("Scope limitation must be acknowledged");
+  const review = await reviewRealproAdoption({ dataDir, attempt, validate, mode });
   if (approvalToken !== review.public.approvalToken) throw new Error("Approval token mismatch; review again");
   const { candidate, validation, original } = review;
   const session = `adopted-${randomUUID()}`;
   const capturedAt = candidate.meta?.realproCapturedAt || candidate.capturedAt;
   const rooms = candidate.realpro.rooms.map(room => ({ ...room, lastSeenSearchSession: session }));
   const pages = candidate.realpro.pageCaptures.map(page => ({ ...page, searchSessionId: session }));
+  const duplicatePages = new Map();
+  for (const page of pages) for (const id of page.roomIds || []) duplicatePages.set(id,[...(duplicatePages.get(id)||[]),page.pageNumber]);
   const reconciliation = { listedRooms: validation.finalDisplayedTotal, pageRows: validation.pageRows,
     uniqueRooms: validation.uniqueRooms, summaryRoomTotals: validation.displayedTotals,
-    finalSummaryRooms: validation.finalDisplayedTotal, duplicateRoomIds: [], rowMismatchPages: [],
-    sortConsistent: true, toleranceRooms: 1, matches: true };
+    finalSummaryRooms: validation.finalDisplayedTotal, duplicateRoomIds: [...duplicatePages].filter(([,p])=>p.length>1).map(([roomId,pages])=>({roomId,pages})), rowMismatchPages: validation.rowMismatchPages || [],
+    sortConsistent: true, toleranceRooms: 1, matches: mode === "full-list" || review.candidatePolicy.assessment.fullCountReconciled };
   const data = { ...original, capturedAt, realproDetails: [],
     meta: { ...original.meta, realproCapturedAt: capturedAt, criteriaJson: candidate.meta.criteriaJson,
+      candidateScope: { mode, ...review.candidatePolicy.assessment, captureStartedAt: review.sourceReport.startedAt || capturedAt, captureCompletedAt: review.sourceReport.completedAt },
       realproSearchSessionId: session, stagedAdoption: { attempt, sameSnapshotProven: false, acceptedAt: new Date().toISOString(),
         captureSource: "chrome_capture.json", searchSessionId: session } },
-    realpro: { ...candidate.realpro, rooms, pageCaptures: pages, chunked: true,
+    realpro: { ...candidate.realpro, rooms, pageCaptures: pages, chunked: true, candidateReadiness:review.candidatePolicy.assessment,
       chunkMeta: { expectedPages: pages.length, accumulatedPages: pages.length, accumulatedRooms: rooms.length,
         complete: true, endReached: true, detectedLastPage: pages.length, historicalPages: pages.length,
         searchSessionId: session, currentSessionCapturedPageNumbers: pages.map(p => p.pageNumber), countReconciliation: reconciliation } } };
@@ -165,6 +173,6 @@ export async function adoptRealproCapture({ dataDir, attempt, approvalToken, ack
     }
     throw error;
   }
-  return { state: "committed", attempt, backup: path.basename(backup), rooms: rooms.length, pages: pages.length,
+  return { state: "committed", attempt, mode, backup: path.basename(backup), rooms: review.candidatePolicy.rooms.length, pages: pages.length,
     sameSnapshotProven: false, detailsFetched: false, csvGenerated: false };
 }

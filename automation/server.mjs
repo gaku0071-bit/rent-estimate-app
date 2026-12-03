@@ -9,6 +9,7 @@ import { readDetailCoverageStatus } from "./detail_coverage.mjs";
 import { stageRealproCapture } from "./realpro_staged_capture.mjs";
 import { validationRequestAllowed } from "./realpro_validation_mode.mjs";
 import { createCaptureJobs } from "./realpro_capture_jobs.mjs";
+import RealproCandidatePolicy from "../src/realpro_candidate_policy.cjs";
 import { readSelectedCapture } from "./capture_source_selection.mjs";
 import { reviewRealproAdoption, adoptRealproCapture, adoptionRecoveryRequired, recoverRealproAdoption, readAdoptionStatus } from "./realpro_adoption.mjs";
 
@@ -112,6 +113,7 @@ const contentTypes = {
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".cjs": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".md": "text/markdown; charset=utf-8",
 };
@@ -411,7 +413,7 @@ const server = http.createServer(async (request, response) => {
 
     if (url.pathname === "/api/realpro-adoption-review" && request.method === "GET") {
       try {
-        const review = await reviewRealproAdoption({ dataDir: DATA_DIR, attempt: url.searchParams.get("attempt") || "",
+        const review = await reviewRealproAdoption({ dataDir: DATA_DIR, attempt: url.searchParams.get("attempt") || "", mode:url.searchParams.get("mode") || "full-list",
           validate: (data, expected) => summarizeRepairData(data, expected, data, () => null) });
         sendJson(response, 200, review.public);
       } catch (error) {
@@ -451,7 +453,7 @@ const server = http.createServer(async (request, response) => {
           beginCaptureProgress({ phase: "adoption", label: "検証済み一覧を承認採用中" });
           return adoptRealproCapture({
             dataDir: DATA_DIR, attempt: String(body.attempt || ""), approvalToken: String(body.approvalToken || ""),
-            acknowledgement: body.acknowledgement, writeJson: writeJsonAtomically,
+            acknowledgement: body.acknowledgement, mode:body.mode || "full-list", writeJson: writeJsonAtomically,
             validate: (data, expected) => summarizeRepairData(data, expected, data, () => null),
           });
         });
@@ -3031,8 +3033,11 @@ async function runRealproChunkCapture(url) {
       for (const id of merged.cacheMeta.capturedRoomIds) capturedRoomIds.add(id);
       for (const id of merged.cacheMeta.changedRoomIds) changedRoomIds.add(id);
     }
-    if (merged.cacheMeta.countReconciliation.matches) {
+    if (merged.cacheMeta.countReconciliation.matches || merged.data.realpro.candidateReadiness?.canBuildCandidates) {
       completeCaptureProgress(merged.data);
+      if (!merged.cacheMeta.countReconciliation.matches) {
+        captureProgress = { ...captureProgress, label: "取得済み範囲の候補確認へ", message: "全件一致は未確認です。取得済みの部屋だけを詳細確認します。" };
+      }
     } else {
       captureProgress = {
         ...captureProgress,
@@ -3592,6 +3597,15 @@ async function mergeRealproChunk(chunkData, options) {
     },
   };
 
+  if (typeof RealproCandidatePolicy !== "undefined") {
+    const retainedIds = new Set(mergedRooms.map(room => String(room.realproRoomId || room.roomId || "")));
+    const policy = RealproCandidatePolicy.prepare({ realpro: { ...data.realpro,
+      rooms: [...previousRooms, ...chunkRooms].filter(room => retainedIds.has(String(room.realproRoomId || room.roomId || ""))),
+      candidateHoldRoomIds: options.reset ? [] : previousRealpro.candidateHoldRoomIds || [],
+    } }, expectedPages);
+    data.realpro.candidateReadiness = policy.assessment;
+    data.realpro.candidateHoldRoomIds = policy.heldRoomIds;
+  }
   const cache = {
     startedAt: options.reset ? data.capturedAt : previous?.startedAt || data.capturedAt,
     updatedAt: data.capturedAt,
@@ -3674,6 +3688,7 @@ function dedupeRooms(rooms) {
 }
 
 const REALPRO_DETAIL_FIELDS = [
+  "detailCheckedAt", "detailAvailabilityStatus",
   "adFee", "adFeeStatus", "equipment", "webAd", "imageReuse", "floorPlanReuse", "priorContact",
   "applicationCount", "applicationCountStatus", "applicationCountReason", "detailCaptureStatus",
   "detailCaptureReason", "detailHttpStatus", "detailTextLength", "detailTitle",

@@ -16,6 +16,7 @@ const temp = await fs.mkdtemp(path.join(os.tmpdir(), "realpro-validation-mode-")
 let child;
 try {
   await fs.cp(new URL("./", import.meta.url), path.join(temp, "automation"), { recursive: true });
+  await fs.mkdir(path.join(temp,"src"));await fs.copyFile(new URL("../src/realpro_candidate_policy.cjs",import.meta.url),path.join(temp,"src","realpro_candidate_policy.cjs"));
   await fs.mkdir(path.join(temp, "data"));
   await fs.writeFile(path.join(temp, "data", "chrome_capture.json"), '{"fixture":true}');
   const listener = net.createServer();

@@ -13,7 +13,7 @@ export function createCaptureJobs({ dataDir, writeJson, execute }) {
     if (job.attempt !== `realpro-recapture-${id}`) throw new Error("Invalid stored job attempt");
     const report = await fs.readFile(path.join(dataDir, job.attempt, "report.json"), "utf8").then(JSON.parse).catch(() => null);
     return { jobId: id, attempt: job.attempt,
-      status: report && report.status !== "running" ? report.status
+      status: report && report.status !== "running" ? (report.candidateStatus === "ready-for-candidates" ? report.candidateStatus : report.status)
         : active.has(id) ? "running" : job.status === "running" ? "interrupted" : job.status,
       report,
     };

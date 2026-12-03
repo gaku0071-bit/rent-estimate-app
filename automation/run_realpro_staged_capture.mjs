@@ -16,7 +16,7 @@ async function request(route, options = {}) {
 }
 try {
   const status = await request("/api/status");
-  if (status.appVersion?.version !== "2026.12.03.1" || status.realproValidationMode !== true) throw new Error("Expected preview 2026.12.03.1 in validation mode");
+  if (status.appVersion?.version !== "2026.12.03.2" || status.realproValidationMode !== true) throw new Error("Expected preview 2026.12.03.2 in validation mode");
   if (!jobId) {
     if (!args.includes("--confirm-separate-capture") || !args.includes("--pages")) throw new Error("Use --pages N --confirm-separate-capture to START, or --job ID / --resume-last to CHECK only");
     const expectedPages = Number(get("--pages"));
@@ -40,7 +40,7 @@ try {
     if (progress !== previous) { console.log(progress); previous = progress; }
     if (result.status !== "running") {
       console.log(JSON.stringify(result, null, 2));
-      if (result.status !== "ready-for-review") process.exitCode = 1;
+      if (!["ready-for-review","ready-for-candidates"].includes(result.status)) process.exitCode = 1;
       break;
     }
     await new Promise(resolve => setTimeout(resolve, 2000));

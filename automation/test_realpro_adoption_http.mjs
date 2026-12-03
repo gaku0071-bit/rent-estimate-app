@@ -10,6 +10,7 @@ const dir=await fs.mkdtemp(path.join(os.tmpdir(),"realpro-adopt-http-"));
 let child;
 try {
   await fs.cp(new URL("./",import.meta.url),path.join(dir,"automation"),{recursive:true});
+  await fs.mkdir(path.join(dir,"src"));await fs.copyFile(new URL("../src/realpro_candidate_policy.cjs",import.meta.url),path.join(dir,"src","realpro_candidate_policy.cjs"));
   const dataDir=path.join(dir,"data"),attempt="realpro-recapture-fixture";
   await fs.mkdir(path.join(dataDir,attempt),{recursive:true});
   const now=new Date().toISOString(),criteriaJson='{"fixture":true}';
