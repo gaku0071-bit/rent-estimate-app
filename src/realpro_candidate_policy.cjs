@@ -69,5 +69,41 @@
       &&/空室|退去予定/.test(room.detailAvailabilityStatus||"")
       &&!/商談中|審査中|募集停止|募集終了|満室|成約|他決|定期借家/.test(room.detailAvailabilityStatus||"");
   }
-  return {prepare,detailReady,detailObserved};
+  const resumeFields = ["realproRoomId", "building", "address", "room", "layout", "area", "rent", "fee", "status",
+    "availableDate", "lastSeenSearchSession", "detailCheckedAt", "detailAvailabilityStatus", "detailCaptureStatus",
+    "detailRuleVersion", "applicationCount", "applicationCountStatus", "adFee", "adFeeStatus", "webAd"];
+  const resumeMaxAgeMs = 60 * 60 * 1000;
+
+  function resumeContext(data) {
+    const listedAt = data?.meta?.realproCapturedAt ?? data?.realpro?.capturedAt ?? data?.capturedAt ?? "";
+    const criteria = data?.meta?.criteriaJson ?? data?.realpro?.criteriaJson;
+    const session = data?.realpro?.chunkMeta?.searchSessionId ?? data?.meta?.realproSearchSessionId ?? "";
+    if (!criteria || !Number.isFinite(Date.parse(listedAt))) return null;
+    return [listedAt, criteria, session];
+  }
+
+  function canReuseDetail(room, context, ruleVersion, now=Date.now()) {
+    if (!context || !room?.detailResumeProof || !detailObserved(room,context[0],ruleVersion,now)) return false;
+    const checked = Date.parse(room.detailCheckedAt);
+    const jstDay = time => new Date(time + 9 * 3600000).toISOString().slice(0,10);
+    if (checked > now || now-checked > resumeMaxAgeMs || jstDay(checked) !== jstDay(now)
+      || jstDay(Date.parse(context[0])) !== jstDay(now)) return false;
+    if (JSON.stringify(room.detailResumeProof.context) !== JSON.stringify(context)
+      || JSON.stringify(room.detailResumeProof.room) !== JSON.stringify(resumeFields.map(key=>room[key] ?? null))) return false;
+    return detailReady(room,context[0],ruleVersion,now) && room.adFeeStatus === "確認済み"
+      && Number.isInteger(room.applicationCount) && room.applicationCount >= 0
+      && ["API確認","本文確認"].includes(room.applicationCountStatus);
+  }
+
+  function applyDetailDelta(data, baseRevision, delta) {
+    if (!baseRevision || delta?.base !== baseRevision || !/^[a-f0-9]{64}$/.test(delta.revision || "")
+      || !Array.isArray(data?.realpro?.rooms) || !Array.isArray(delta.rooms)) return null;
+    const id = room => String(room?.realproRoomId ?? room?.roomId ?? "");
+    const patches = new Map(delta.rooms.map(room=>[id(room),room]));
+    const currentIds = new Set(data.realpro.rooms.map(id));
+    if (patches.size !== delta.rooms.length || currentIds.size !== data.realpro.rooms.length
+      || currentIds.has("") || [...patches.keys()].some(key=>!currentIds.has(key))) return null;
+    return {...data,realpro:{...data.realpro,rooms:data.realpro.rooms.map(room=>patches.get(id(room)) ?? room)}};
+  }
+  return {prepare,detailReady,detailObserved,resumeContext,canReuseDetail,applyDetailDelta};
 });

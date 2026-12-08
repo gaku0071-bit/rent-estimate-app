@@ -509,6 +509,7 @@ let hasLoadedCaptureData = false;
 let manualDetailReviews = {};
 let captureIsRunning = false;
 let detailCandidatePreview = null;
+let currentCaptureSnapshot = null;
 let captureProgressTimer = 0;
 let captureRunStartedAt = 0;
 let captureProgressSource = "";
@@ -4561,6 +4562,7 @@ function buildDetailUnconfirmedCsvRows() {
 }
 
 function clearLoadedCaptureData() {
+  currentCaptureSnapshot = null;
   importedRealproRooms = [];
   importedESeikatsuRooms = [];
   latestRows = [];
@@ -7984,10 +7986,16 @@ function fastDetailTargetRoomIds(options = {}) {
     .filter(Boolean));
   const limitToRequestedRooms = requestedRoomIds.size > 0;
   const includeAlreadyChecked = Boolean(options.includeAlreadyChecked || currentImportMeta?.realproCoverage?.candidateScopeLimited);
+  const resumeContext = options.reuseSavedDetails && loadedCaptureMatchesCurrentCriteria()
+    && realproCandidateCoverageReady(currentImportMeta?.realproCoverage) && RealproCandidatePolicy.resumeContext(currentCaptureSnapshot);
+  const rawRooms = new Map((resumeContext ? currentCaptureSnapshot.realpro.rooms : []).map(room=>[realproRoomId(room),room]));
+  const now = Date.now();
 
   return [...new Set(sourceRealproRooms
     .filter((room) => !limitToRequestedRooms || requestedRoomIds.has(String(room.realproRoomId || "").trim()))
-    .filter((room) => includeAlreadyChecked || realproDetailNeedsRefresh(room))
+    .filter((room) => options.reuseSavedDetails
+      ? !RealproCandidatePolicy.canReuseDetail(rawRooms.get(realproRoomId(room)), resumeContext, DETAIL_RULE_VERSION, now)
+      : includeAlreadyChecked || realproDetailNeedsRefresh(room))
     .filter((room) => matchesCriteria(room, criteria))
     .filter((room) => !(criteria.excludeNegotiating && /(商談中|審査中)/.test(room.status)))
     .filter((room) => {
@@ -8109,11 +8117,14 @@ async function runFastDetailPhase({
   updateDetailPreviewNotice();
   setCsvControls();
   let roomsSincePreview = 0;
-  const importSavedDetails = (data, filename, savedRooms = 0, deferUntilPhaseEnd = false) => {
+  let detailBase = null;
+  const importSavedDetails = (data, filename, savedRooms = 0, deferUntilPhaseEnd = false, revision = "") => {
     roomsSincePreview += savedRooms;
     const previewPending = importCaptureData(data, filename, {
       deferCandidatePreview: deferUntilPhaseEnd || roomsSincePreview < DETAIL_PREVIEW_REFRESH_ROOMS,
     }) === true;
+    detailBase = currentCaptureSnapshot === data && /^[a-f0-9]{64}$/.test(revision)
+      ? { data, revision } : null;
     if (!previewPending) roomsSincePreview = 0;
   };
   const waitForServerDetailAfterDisconnect = async (batchStartedAt, batchSize, lastBatch) => {
@@ -8163,15 +8174,30 @@ async function runFastDetailPhase({
       let receivedResponse = false;
       const batchStartedAt = Date.now();
       try {
+        const base = detailBase?.data === currentCaptureSnapshot ? detailBase : null;
         const response = await fetch("/api/realpro-detail-targets", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ roomIds: batch, skippedRoomIds: index === 0 ? skippedIds : [] }),
+          body: JSON.stringify({ roomIds: batch, skippedRoomIds: index === 0 ? skippedIds : [],
+            detailBaseRevision: base?.revision ?? "" }),
         });
         receivedResponse = true;
         if (!response.ok) throw new Error(await readErrorResponse(response));
         const result = await response.json();
-        importSavedDetails(result.data, result.filename ?? "data/chrome_capture.json", batch.length, lastBatch);
+        let {data,detailRevision} = result;
+        if (!data && result.detailDelta) {
+          data = base?.data === currentCaptureSnapshot
+            ? RealproCandidatePolicy.applyDetailDelta(base.data, base.revision, result.detailDelta) : null;
+          detailRevision = data ? result.detailDelta.revision : "";
+        }
+        if (!data) {
+          // The batch is already saved; read the authoritative copy without resending it.
+          const saved = await fetch(`/data/chrome_capture.json?ts=${Date.now()}`, {cache:"no-store"});
+          if (!saved.ok) throw new Error("詳細結果を保存済みデータから読み直せませんでした。");
+          data = await saved.json();
+          detailRevision = "";
+        }
+        importSavedDetails(data, result.filename ?? "data/chrome_capture.json", batch.length, lastBatch, detailRevision);
         completed += batch.length;
       } catch (error) {
         if (!receivedResponse) {
@@ -8238,16 +8264,23 @@ async function runFastDetailPhase({
 }
 
 async function handleFastDetailResume() {
-  if (!requireLoadedCaptureData("候補詳細の再開")) return;
-  const targetIds = fastDetailTargetRoomIds();
-  if (!targetIds.length) {
-    importStatus.textContent = "現在の読み込みデータと検索条件では、詳細確認対象がありません。";
+  if (captureIsRunning || !requireLoadedCaptureData("候補詳細の再開")) return;
+  if (!loadedCaptureMatchesCurrentCriteria() || captureFreshnessBlockingText()
+    || !realproCandidateCoverageReady(currentImportMeta?.realproCoverage)) {
+    showWorkflowProblem("保存済み一覧の日付・検索条件・ページ状況を確認してください。詳細の再開は行いません。", "details");
     return;
   }
-
   const startedAt = Date.now();
   try {
     setCaptureRunning(true, "詳細確認中...");
+    await reloadDetailResumeSnapshot();
+    const targetIds = fastDetailTargetRoomIds({reuseSavedDetails:true});
+    if (!targetIds.length) {
+      detailCandidatePreview = null;
+      renderPreview(latestRows);
+      importStatus.textContent = "現在の読み込みデータと検索条件では、追加の詳細確認対象がありません。";
+      return;
+    }
     await runFastDetailPhase({
       targetIds,
       totalStartedAt: startedAt,
@@ -8259,6 +8292,21 @@ async function handleFastDetailResume() {
     showWorkflowProblem(message, "details");
   } finally {
     setCaptureRunning(false);
+  }
+}
+
+async function reloadDetailResumeSnapshot() {
+  const expected = RealproCandidatePolicy.resumeContext(currentCaptureSnapshot);
+  const response = await fetch(`/data/chrome_capture.json?ts=${Date.now()}`, {cache:"no-store"});
+  if (!response.ok) throw new Error("保存済みの詳細を確認できません。詳細取得は開始していません。");
+  const saved = await response.json();
+  if (!expected || JSON.stringify(expected) !== JSON.stringify(RealproCandidatePolicy.resumeContext(saved))) {
+    throw new Error("保存済み一覧が画面の一覧と異なります。最新一覧を確認してください。");
+  }
+  importCaptureData(saved, "data/chrome_capture.json");
+  if (currentCaptureSnapshot !== saved || !loadedCaptureMatchesCurrentCriteria() || captureFreshnessBlockingText()
+    || !realproCandidateCoverageReady(currentImportMeta?.realproCoverage)) {
+    throw new Error("保存済み一覧の日付・検索条件・ページ状況を確認してください。");
   }
 }
 
@@ -8612,8 +8660,9 @@ async function handleRealproFullCaptureRun(options = {}) {
       text: candidateScopeWarning() || "指定ページ取得といい生活照合が完了しました。候補になり得る部屋だけWEB広告・申込件数・ADを確認します。",
       nextAction: "候補詳細を確認中",
     });
-    const targetIds = fastDetailTargetRoomIds();
     failureStage = "details";
+    if (options.resumeOnly && resumeExisting) await reloadDetailResumeSnapshot();
+    const targetIds = fastDetailTargetRoomIds({reuseSavedDetails:Boolean(options.resumeOnly && resumeExisting)});
     await runFastDetailPhase({
       targetIds,
       totalStartedAt,
@@ -9876,6 +9925,7 @@ function importCaptureData(data, filename = "取得JSON", { deferCandidatePrevie
       importedRealproRooms.length ? "次回の候補作成は読み込みデータを使用します。" : "リアプロ本文が取得できていないため、サンプルデータを使用します。",
     ]);
     updateResultSummaryText();
+    currentCaptureSnapshot = data;
     return previewDeferred;
   } catch (error) {
     clearLoadedCaptureData();

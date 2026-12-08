@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { appendLoopTestHistory, buildLoopTestReport, readLoopTestHistory } from "./loop_test.mjs";
 import { readDetailCoverageStatus } from "./detail_coverage.mjs";
+import { detailSnapshotDelta, detailSnapshotRevision } from "./detail_snapshot.mjs";
 import { stageRealproCapture } from "./realpro_staged_capture.mjs";
 import { validationRequestAllowed } from "./realpro_validation_mode.mjs";
 import { createCaptureJobs } from "./realpro_capture_jobs.mjs";
@@ -508,7 +509,7 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname === "/api/realpro-detail-targets") {
       try {
         const body = await readJsonBody(request, 1_000_000);
-        const result = await withCaptureMutation("リアプロ詳細確認", () => retryRealproDetailTargets(body.roomIds, body.skippedRoomIds));
+        const result = await withCaptureMutation("リアプロ詳細確認", () => retryRealproDetailTargets(body.roomIds, body.skippedRoomIds, body.detailBaseRevision));
         sendJson(response, 200, result);
       } catch (error) {
         sendJson(response, error.statusCode || 500, {
@@ -2675,14 +2676,29 @@ function retryRealproDetails() {
   });
 }
 
-function retryRealproDetailTargets(roomIds = [], skippedRoomIds = []) {
+async function retryRealproDetailTargets(roomIds = [], skippedRoomIds = [], baseRevision) {
   const ids = [...new Set((Array.isArray(roomIds) ? roomIds : [])
     .map((value) => String(value || "").trim())
     .filter(Boolean))];
   const skippedIds = new Set((Array.isArray(skippedRoomIds) ? skippedRoomIds : [])
     .map((value) => String(value || "").trim())
     .filter(Boolean));
-  if (!ids.length && skippedIds.size) return markSkippedRealproDetails(skippedIds);
+  const supportsDelta = typeof baseRevision === "string";
+  const capturePath = path.join(DATA_DIR, "chrome_capture.json");
+  let before = null;
+  if (supportsDelta && /^[a-f0-9]{64}$/.test(baseRevision)) {
+    try {
+      const raw = await fs.readFile(capturePath);
+      if (detailSnapshotRevision(raw) === baseRevision) before = JSON.parse(raw);
+    } catch { /* A full reply is safer when the prior snapshot cannot be verified. */ }
+  }
+  const snapshotResponse = async ({ data, ...result }, raw = null) => {
+    if (!supportsDelta) return { ...result, data };
+    const detailRevision = detailSnapshotRevision(raw ?? await fs.readFile(capturePath));
+    const detailDelta = before && detailSnapshotDelta(before, data, baseRevision, detailRevision, new Set([...ids, ...skippedIds]));
+    return detailDelta ? { ...result, detailDelta } : { ...result, data, detailRevision };
+  };
+  if (!ids.length && skippedIds.size) return snapshotResponse(await markSkippedRealproDetails(skippedIds));
   if (!ids.length) throw new Error("詳細取得対象の部屋IDがありません。");
   const encoded = Buffer.from(JSON.stringify(ids), "utf8").toString("base64");
   const scriptPath = path.join(ROOT, "automation", "capture_chrome_mac.py");
@@ -2716,8 +2732,8 @@ function retryRealproDetailTargets(roomIds = [], skippedRoomIds = []) {
       try {
       const jsonLine = stdout.trim().split(/\n+/).reverse().find((line) => line.trim().startsWith("{"));
       const result = JSON.parse(jsonLine || "{}");
-      const capturePath = path.join(DATA_DIR, "chrome_capture.json");
-      const data = JSON.parse(await fs.readFile(capturePath, "utf8"));
+      const raw = await fs.readFile(capturePath);
+      const data = JSON.parse(raw);
       if (Number(result.updatedCount || 0) < ids.length) {
         const reason = Array.isArray(result.errors) && result.errors.length ? ` 原因: ${result.errors[0]}` : "";
         const message = `リアプロ詳細は${ids.length}戸中${Number(result.updatedCount || 0)}戸のみ確認できました。確認済みデータは保存済みです。${reason}`;
@@ -2733,7 +2749,7 @@ function retryRealproDetailTargets(roomIds = [], skippedRoomIds = []) {
       if (skippedIds.size) {
         await writeJsonAtomically(capturePath, data);
       }
-      resolve({
+      resolve(await snapshotResponse({
         ...result,
         timing: {
           mode: "target-details",
@@ -2741,7 +2757,7 @@ function retryRealproDetailTargets(roomIds = [], skippedRoomIds = []) {
         },
         output: stdout.trim(),
         data,
-      });
+      }, skippedIds.size ? null : raw));
       completeCaptureProgress(data);
       } catch (error) {
         failCaptureProgress(error.message);

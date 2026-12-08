@@ -345,11 +345,12 @@ try {
     captureIsRunning = true;
     try {
       const results = {};
-      for (const mode of ["complete","exact100","stop","cannotReload","disconnect","lifeIncomplete","earlyThreshold"]) {
+      for (const mode of ["complete","exact100","stop","cannotReload","disconnect","lifeIncomplete","earlyThreshold","badDelta"]) {
         detailCandidatePreview = null;
         importCaptureData(snapshot(0));
         let saved = 0, stops = 0, error = "";
         const requests = [], rendered = [], checkpoints = [];
+        const baseRevisions = [];
         const final20 = mode === "lifeIncomplete";
         renderPreview = (rows) => {
           rendered.push({checked:importedRealproRooms.filter(r=>r.detailCaptureStatus==="取得OK").length,
@@ -366,7 +367,8 @@ try {
             return {ok:mode!=="cannotReload",json:async()=>snapshot(saved)};
           }
           if (url !== "/api/realpro-detail-targets") throw new Error(`Unexpected URL: ${url}`);
-          const batch = JSON.parse(options.body).roomIds;
+          const {roomIds:batch,detailBaseRevision} = JSON.parse(options.body);
+          baseRevisions.push(detailBaseRevision);
           if (mode === "earlyThreshold" && [20,40].includes(saved)) checkpoints.push({saved,
             notice:detailPreviewNotice.textContent, rows:previewRows.querySelectorAll("tr").length,
             csvDisabled:downloadPracticalRows.disabled && saveCsvFiles.disabled,
@@ -378,14 +380,17 @@ try {
           }
           saved += batch.length;
           if (mode === "disconnect" && saved === 100) throw new TypeError("fixture disconnect");
-          return {ok:true,json:async()=>({data:snapshot(saved,!final20,mode==="earlyThreshold")})};
+          if (mode === "badDelta" && saved === 40) {
+            return {ok:true,json:async()=>({detailDelta:{base:"c".repeat(64),revision:"b".repeat(64),rooms:[]}})};
+          }
+          return {ok:true,json:async()=>({data:snapshot(saved,!final20,mode==="earlyThreshold"),detailRevision:"a".repeat(64)})};
         };
         const targetCount = final20 ? 20 : mode === "exact100" ? 100 : 120;
         try { await runFastDetailPhase({targetIds:ids.slice(0,targetCount),totalStartedAt:Date.now(),quiet:true}); }
         catch (failure) { error = failure.message; }
         captureIsRunning = false;
         setCsvControls();
-        results[mode] = {requests,rendered,stops,error,checkpoints,noticeHidden:detailPreviewNotice.hidden,
+        results[mode] = {requests,rendered,stops,error,checkpoints,baseRevisions,noticeHidden:detailPreviewNotice.hidden,
           csvDisabledAfterFinish:downloadPracticalRows.disabled && saveCsvFiles.disabled,
           tableEmpty:previewRows.textContent.trim()==="",rowCount:latestRows.length};
         captureIsRunning = true;
@@ -431,6 +436,12 @@ try {
       || early.checkpoints[1]?.rows !== 10 || !early.checkpoints[1].notice.includes("暫定候補 10件")
       || early.checkpoints.some(point=>!point.csvDisabled || !point.csvBlocked)) {
     throw new Error(`Early preview did not wait for ten verified candidates: ${JSON.stringify(early)}`);
+  }
+  const fallback = previewRefresh.badDelta;
+  if (fallback.error || fallback.stops !== 1 || fallback.requests.join() !== "20,20,20,20,20,20"
+      || fallback.baseRevisions[0] !== "" || fallback.baseRevisions[1] !== "a".repeat(64)
+      || fallback.baseRevisions[2] !== "" || fallback.rowCount !== 120) {
+    throw new Error(`Invalid delta did not reload the saved snapshot correctly: ${JSON.stringify(fallback)}`);
   }
 
   console.log(JSON.stringify({ ok: true, repairStopDesktopAndMobile:true, popup: actual, panel, completedListStop, coverageBlocked, polledDetailFailure, detailBatching, disconnectedDetail, previewRefresh }, null, 2));

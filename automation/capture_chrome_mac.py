@@ -2327,7 +2327,20 @@ def capture_eseikatsu_cache(
     }
 
 
-def apply_realpro_detail_results(rooms: list[dict], details: list[dict]) -> int:
+DETAIL_RESUME_FIELDS = ("realproRoomId", "building", "address", "room", "layout", "area", "rent", "fee", "status",
+    "availableDate", "lastSeenSearchSession", "detailCheckedAt", "detailAvailabilityStatus", "detailCaptureStatus",
+    "detailRuleVersion", "applicationCount", "applicationCountStatus", "adFee", "adFeeStatus", "webAd")
+
+
+def detail_resume_context(data: dict):
+    meta, realpro = data.get("meta") or {}, data.get("realpro") or {}
+    listed_at = meta.get("realproCapturedAt", realpro.get("capturedAt", data.get("capturedAt")))
+    criteria = meta.get("criteriaJson", realpro.get("criteriaJson"))
+    session = (realpro.get("chunkMeta") or {}).get("searchSessionId", meta.get("realproSearchSessionId", ""))
+    return [listed_at, criteria, session] if listed_at and criteria else None
+
+
+def apply_realpro_detail_results(rooms: list[dict], details: list[dict], resume_context=None) -> int:
     details_by_id = {str(detail.get("realproRoomId")): detail for detail in details}
     updated = 0
     for room in rooms:
@@ -2358,6 +2371,9 @@ def apply_realpro_detail_results(rooms: list[dict], details: list[dict]) -> int:
             "detailHttpStatus": detail.get("status", ""),
             "detailTextLength": detail.get("detailTextLength", 0),
         })
+        room.pop("detailResumeProof", None)
+        if resume_context and room.get("detailCaptureStatus") == "取得OK":
+            room["detailResumeProof"] = {"context": resume_context, "room": [room.get(field) for field in DETAIL_RESUME_FIELDS]}
         updated += 1
     return updated
 
@@ -2479,7 +2495,7 @@ def retry_realpro_details_from_capture(
             errors.append(getattr(error, "stderr", None) or str(error))
             break
         details.extend(chunk_details)
-        apply_realpro_detail_results(rooms, chunk_details)
+        apply_realpro_detail_results(rooms, chunk_details, detail_resume_context(data))
         save_capture_json(data)
         if chunk_details and all(detail.get("detailCaptureStatus") == "取得エラー" for detail in chunk_details):
             errors.append(str(chunk_details[0].get("detailCaptureReason") or "この組の詳細はすべて取得エラーでした。"))
