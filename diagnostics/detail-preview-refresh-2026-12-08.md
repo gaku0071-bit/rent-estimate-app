@@ -24,3 +24,17 @@ requests. The unproven request-skipping experiment is not part of this branch.
 - The installed app and 136 backed-up files, including 130 CSVs, matched by
   SHA-256. Backup is local and not attached to this worktree. No installation,
   live retrieval, export, registration or manifest update was made.
+
+## Early candidate display
+
+- While detail capture is running, reveal the provisional table once at least
+  ten current, detail-verified work targets exist. Management-company and
+  other review-only cases do not count. Until then the progress count is shown
+  without room rows. Once revealed, the 100-room visual refresh cadence remains.
+- The provisional rows are not the final candidate set. Formal CSV buttons and
+  actions stay blocked during acquisition or after a stopped detail phase, and
+  ordinary output guards apply on successful completion.
+- Browser fixture: nine work targets after 20 details did not show any rows;
+  ten after 40 details showed ten provisional rows. CSV remained blocked at both
+  checkpoints. On completion the provisional label cleared and the ordinary
+  candidate table included review rows again. Other stop/disconnect paths passed.

@@ -327,14 +327,17 @@ try {
       else if (el.tagName === "SELECT") el.value = "";
     }
     const ids = Array.from({length:120}, (_,index) => String(index+1));
-    const snapshot = (checked, lifeComplete = true) => ({
+    const snapshot = (checked, lifeComplete = true, earlyThreshold = false) => ({
       capturedAt:now,
       realpro:{rawText:"120棟 120戸",listSort:"addr:asc",chunkMeta:{expectedPages:1},
         pageCaptures:[{pageNumber:1,url:"https://www.realnetpro.com/main.php?page=0&key=addr&odr=asc",
           roomCount:120,roomRowCount:120,roomAnchorCount:120,roomIds:ids,summaryRooms:120,listSort:"addr:asc",stopReason:"last-page-reached"}],
         rooms:ids.map((id,index) => ({realproRoomId:id,building:`fixture-${id}`,room:"101",layout:"1LDK",rent:60000,status:"空室",
           ...(index < checked ? {applicationCount:0,applicationCountStatus:"API確認",detailCaptureStatus:"取得OK",
-            detailRuleVersion:DETAIL_RULE_VERSION,adFee:"1ヶ月",adFeeStatus:"確認済み",webAd:"可"} : {applicationCount:null,detailCaptureStatus:"未取得"})})),
+            detailRuleVersion:DETAIL_RULE_VERSION,detailCheckedAt:now,detailAvailabilityStatus:"空室",
+            adFee:"1ヶ月",adFeeStatus:"確認済み",
+            webAd:earlyThreshold && index >= 9 && index < 40 && index !== 20 ? "管理会社に確認" : "可"}
+            : {applicationCount:null,detailCaptureStatus:"未取得"})})),
       },
       eSeikatsu:{rooms:[{building:"unrelated-fixture",room:"101",status:"募集中",listing:"掲載中"}]},
       eSeikatsuCache:{used:lifeComplete,meta:{isFull:lifeComplete,totalCount:1}},
@@ -342,10 +345,11 @@ try {
     captureIsRunning = true;
     try {
       const results = {};
-      for (const mode of ["complete","exact100","stop","cannotReload","disconnect","lifeIncomplete"]) {
+      for (const mode of ["complete","exact100","stop","cannotReload","disconnect","lifeIncomplete","earlyThreshold"]) {
+        detailCandidatePreview = null;
         importCaptureData(snapshot(0));
         let saved = 0, stops = 0, error = "";
-        const requests = [], rendered = [];
+        const requests = [], rendered = [], checkpoints = [];
         const final20 = mode === "lifeIncomplete";
         renderPreview = (rows) => {
           rendered.push({checked:importedRealproRooms.filter(r=>r.detailCaptureStatus==="取得OK").length,
@@ -363,6 +367,10 @@ try {
           }
           if (url !== "/api/realpro-detail-targets") throw new Error(`Unexpected URL: ${url}`);
           const batch = JSON.parse(options.body).roomIds;
+          if (mode === "earlyThreshold" && [20,40].includes(saved)) checkpoints.push({saved,
+            notice:detailPreviewNotice.textContent, rows:previewRows.querySelectorAll("tr").length,
+            csvDisabled:downloadPracticalRows.disabled && saveCsvFiles.disabled,
+            csvBlocked:!requireESeikatsuFullCoverage("候補CSV出力")});
           requests.push(batch.length);
           if (["stop","cannotReload"].includes(mode) && saved === 40) {
             if (mode === "stop") saved += 5;
@@ -370,12 +378,17 @@ try {
           }
           saved += batch.length;
           if (mode === "disconnect" && saved === 100) throw new TypeError("fixture disconnect");
-          return {ok:true,json:async()=>({data:snapshot(saved,!final20)})};
+          return {ok:true,json:async()=>({data:snapshot(saved,!final20,mode==="earlyThreshold")})};
         };
         const targetCount = final20 ? 20 : mode === "exact100" ? 100 : 120;
         try { await runFastDetailPhase({targetIds:ids.slice(0,targetCount),totalStartedAt:Date.now(),quiet:true}); }
         catch (failure) { error = failure.message; }
-        results[mode] = {requests,rendered,stops,error,tableEmpty:previewRows.textContent.trim()==="",rowCount:latestRows.length};
+        captureIsRunning = false;
+        setCsvControls();
+        results[mode] = {requests,rendered,stops,error,checkpoints,noticeHidden:detailPreviewNotice.hidden,
+          csvDisabledAfterFinish:downloadPracticalRows.disabled && saveCsvFiles.disabled,
+          tableEmpty:previewRows.textContent.trim()==="",rowCount:latestRows.length};
+        captureIsRunning = true;
         renderPreview = originalPreview;
       }
       return results;
@@ -383,31 +396,41 @@ try {
       window.fetch = originalFetch;
       window.setTimeout = originalTimeout;
       renderPreview = originalPreview;
+      detailCandidatePreview = null;
       captureIsRunning = originalRunning;
     }
   });
   for (const name of ["complete","disconnect"]) {
     const result = previewRefresh[name];
     if (result.error || result.rowCount !== 120 || result.requests.join() !== "20,20,20,20,20,20"
-        || result.rendered.map(r=>r.checked).join() !== "100,120" || result.stops !== (name === "disconnect" ? 1 : 0)) {
-      throw new Error(`${name} did not retain checkpoints and render at 100 and completion: ${JSON.stringify(result)}`);
+        || result.rendered.map(r=>r.checked).join() !== "20,120" || result.stops !== (name === "disconnect" ? 1 : 0)) {
+      throw new Error(`${name} did not retain checkpoints and render early and on completion: ${JSON.stringify(result)}`);
     }
   }
   const exact100 = previewRefresh.exact100;
   if (exact100.error || exact100.rowCount !== 100 || exact100.requests.join() !== "20,20,20,20,20"
-      || exact100.rendered.map(r=>r.checked).join() !== "100") {
+      || exact100.rendered.map(r=>r.checked).join() !== "20,100") {
     throw new Error(`The final 100-room boundary painted twice: ${JSON.stringify(exact100)}`);
   }
   for (const [name, expected] of [["stop",45],["cannotReload",40]]) {
     const result = previewRefresh[name];
     if (!result.error.includes("fixture stop") || result.requests.join() !== "20,20,20"
-        || result.rendered.map(r=>r.checked).join() !== String(expected) || result.rowCount !== expected) {
+        || result.rendered.map(r=>r.checked).join() !== `20,${expected}` || result.rowCount !== expected
+        || result.noticeHidden || !result.csvDisabledAfterFinish) {
       throw new Error(`${name} did not render latest available data at stop: ${JSON.stringify(result)}`);
     }
   }
   const incomplete = previewRefresh.lifeIncomplete;
-  if (incomplete.rendered.length !== 1 || incomplete.rendered[0].lifeComplete || !incomplete.tableEmpty) {
+  if (!incomplete.rendered.length || incomplete.rendered.some(r=>r.lifeComplete) || !incomplete.tableEmpty) {
     throw new Error(`Incomplete ESeikatsu data did not immediately clear the preview: ${JSON.stringify(incomplete)}`);
+  }
+  const early = previewRefresh.earlyThreshold;
+  if (early.error || !early.noticeHidden || early.csvDisabledAfterFinish || early.rowCount !== 120
+      || early.rendered.map(r=>r.checked).join() !== "40,120"
+      || early.checkpoints[0]?.rows !== 0 || !early.checkpoints[0].notice.includes("9/10件")
+      || early.checkpoints[1]?.rows !== 10 || !early.checkpoints[1].notice.includes("暫定候補 10件")
+      || early.checkpoints.some(point=>!point.csvDisabled || !point.csvBlocked)) {
+    throw new Error(`Early preview did not wait for ten verified candidates: ${JSON.stringify(early)}`);
   }
 
   console.log(JSON.stringify({ ok: true, repairStopDesktopAndMobile:true, popup: actual, panel, completedListStop, coverageBlocked, polledDetailFailure, detailBatching, disconnectedDetail, previewRefresh }, null, 2));

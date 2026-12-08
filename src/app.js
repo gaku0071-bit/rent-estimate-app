@@ -3,6 +3,7 @@ const DETAIL_RULE_VERSION = "2026-11-22.1";
 const MAX_PREVIEW_ROWS = 250;
 const MAX_MANUAL_REVIEW_ROWS = 250;
 const DETAIL_PREVIEW_REFRESH_ROOMS = 100;
+const EARLY_DETAIL_CANDIDATES = 10;
 
 const railwayStations = {
   "地下南北線": [
@@ -333,6 +334,7 @@ const eSeikatsuRooms = [
 ];
 
 const previewRows = document.querySelector("#previewRows");
+const detailPreviewNotice = document.querySelector("#detailPreviewNotice");
 const searchForm = document.querySelector("#searchForm");
 const downloadSample = document.querySelector("#downloadSample");
 const downloadAllRows = document.querySelector("#downloadAllRows");
@@ -506,6 +508,7 @@ let importedESeikatsuRooms = [];
 let hasLoadedCaptureData = false;
 let manualDetailReviews = {};
 let captureIsRunning = false;
+let detailCandidatePreview = null;
 let captureProgressTimer = 0;
 let captureRunStartedAt = 0;
 let captureProgressSource = "";
@@ -721,10 +724,12 @@ async function refreshServerUrlStatus() {
 }
 
 function setCsvControls() {
-  [downloadVisibleRows, downloadWorkRows, downloadReviewRows, downloadSample, downloadAllRows, downloadDetailUnconfirmedRows].forEach((button) => {
+  const blockedMessage = unfinishedDetailCsvMessage();
+  [downloadVisibleRows, downloadWorkRows, downloadReviewRows, downloadSample, downloadAllRows,
+    downloadDetailUnconfirmedRows, downloadPracticalRows, saveCsvFiles].forEach((button) => {
     if (!button) return;
-    button.disabled = !hasLoadedCaptureData;
-    button.title = hasLoadedCaptureData ? "" : "先にChrome取得、最新取得JSON、または検証サンプルを読み込んでください。";
+    button.disabled = !hasLoadedCaptureData || Boolean(blockedMessage);
+    button.title = blockedMessage || (hasLoadedCaptureData ? "" : "先にChrome取得、最新取得JSON、または検証サンプルを読み込んでください。");
   });
   renderCsvSummary();
 }
@@ -3424,6 +3429,9 @@ function renderOpsDashboard() {
 }
 
 function renderPreview(rows) {
+  const provisionalRows = detailCandidatePreview ? verifiedDetailPreviewRows(rows) : null;
+  if (provisionalRows) rows = detailCandidatePreview.revealed ? provisionalRows : [];
+  updateDetailPreviewNotice(provisionalRows?.length || 0);
   updateResultTypeFilter(rows);
   const displayRows = filterResultRows(rows);
   renderCandidateCoverageNote(displayRows);
@@ -3431,7 +3439,7 @@ function renderPreview(rows) {
   renderResultViewSummary(rows, displayRows);
   const waitingForFinal = candidateListWaitingForESeikatsu();
   document.getElementById("candidateResults")?.classList.toggle("is-waiting-final", waitingForFinal);
-  if (waitingForFinal) {
+  if (waitingForFinal || (detailCandidatePreview && !detailCandidatePreview.revealed)) {
     previewRows.innerHTML = "";
     renderExclusionSummary();
     renderActionSummary(rows);
@@ -3500,6 +3508,30 @@ function renderPreview(rows) {
   renderActionSummary(rows);
   renderResultTypeSummary(rows);
   renderVerificationStatus();
+}
+
+function verifiedDetailPreviewRows(rows) {
+  if (!realproCandidateCoverageReady(currentImportMeta?.realproCoverage) || candidateListWaitingForESeikatsu()
+    || !loadedCaptureMatchesCurrentCriteria() || captureFreshnessBlockingText()) return [];
+  const verified = new Set(importedRealproRooms.filter(room =>
+    room.detailCaptureStatus === "取得OK"
+    && RealproCandidatePolicy.detailObserved(room, currentImportMeta.capturedAt, DETAIL_RULE_VERSION)
+  ).map(realproRoomId));
+  return rows.filter(row => workTargetLabel(row) === "作業対象" && verified.has(row.realproRoomId));
+}
+
+function updateDetailPreviewNotice(count = 0) {
+  if (!detailPreviewNotice) return;
+  detailPreviewNotice.hidden = !detailCandidatePreview;
+  detailPreviewNotice.textContent = !detailCandidatePreview ? "" : detailCandidatePreview.stopped
+    ? `詳細確認停止・暫定候補 ${count}件`
+    : detailCandidatePreview.revealed ? `詳細確認中・暫定候補 ${count}件`
+    : `詳細確認中・確認済み候補 ${count}/${EARLY_DETAIL_CANDIDATES}件`;
+}
+
+function unfinishedDetailCsvMessage() {
+  if (detailCandidatePreview?.stopped) return "詳細確認が途中で止まっています。再開して完了してからCSVを出力してください。";
+  return captureIsRunning || detailCandidatePreview ? "候補は確認中です。取得完了後にCSVを出力してください。" : "";
 }
 
 function renderCandidateCoverageNote(displayRows = []) {
@@ -3696,6 +3728,12 @@ function confirmationReasonBreakdownText(rows) {
 
 function renderCsvSummary(rows = latestRows, displayRows = filterResultRows(rows)) {
   if (!csvSummary) return;
+  const unfinished = unfinishedDetailCsvMessage();
+  if (unfinished) {
+    csvSummary.textContent = unfinished;
+    csvSummary.className = "note csv-summary status-warn-inline";
+    return;
+  }
   if (!hasLoadedCaptureData) {
     csvSummary.textContent = "CSV出力はデータ読み込み後に使えます。";
     csvSummary.className = "note csv-summary";
@@ -4536,12 +4574,14 @@ function clearLoadedCaptureData() {
 }
 
 function handleCurrentCaptureClear() {
+  detailCandidatePreview = null;
   clearLoadedCaptureData();
   importStatus.textContent = "読み込みデータをクリアしました。読み込み履歴は残っています。";
   resultSummary.textContent = "データを読み込むと、号室単位の判定結果が表示されます。";
 }
 
 function resetWorkflowToStart() {
+  detailCandidatePreview = null;
   cancelESeikatsuReview();
   eSeikatsuReviewPromise = null;
   captureLastError = "";
@@ -8064,16 +8104,19 @@ async function runFastDetailPhase({
     : [];
   importStatus.textContent = `${progressPrefix}: 一覧${totalRealproRooms}件から候補外${skippedCount}件を先に除外。詳細${targetIds.length}件を確認しています...`;
   const detailStartedAt = Date.now();
+  detailCandidatePreview = { revealed: false, stopped: false };
+  previewRows.replaceChildren();
+  updateDetailPreviewNotice();
+  setCsvControls();
   let roomsSincePreview = 0;
-  let previewPending = false;
-  const importSavedDetails = (data, filename, savedRooms = 0) => {
+  const importSavedDetails = (data, filename, savedRooms = 0, deferUntilPhaseEnd = false) => {
     roomsSincePreview += savedRooms;
-    previewPending = importCaptureData(data, filename, {
-      deferCandidatePreview: roomsSincePreview < DETAIL_PREVIEW_REFRESH_ROOMS,
+    const previewPending = importCaptureData(data, filename, {
+      deferCandidatePreview: deferUntilPhaseEnd || roomsSincePreview < DETAIL_PREVIEW_REFRESH_ROOMS,
     }) === true;
     if (!previewPending) roomsSincePreview = 0;
   };
-  const waitForServerDetailAfterDisconnect = async (batchStartedAt, batchSize) => {
+  const waitForServerDetailAfterDisconnect = async (batchStartedAt, batchSize, lastBatch) => {
     const deadline = Date.now() + 240000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, 2000));
@@ -8095,7 +8138,7 @@ async function runFastDetailPhase({
       if (progress.status === "complete") {
         const saved = await fetch(`/data/chrome_capture.json?ts=${Date.now()}`);
         if (!saved.ok) throw new Error("詳細処理は終了しましたが、保存データを読み込めませんでした。");
-        importSavedDetails(await saved.json(), "data/chrome_capture.json", batchSize);
+        importSavedDetails(await saved.json(), "data/chrome_capture.json", batchSize, lastBatch);
         return true;
       }
       throw new Error(progress.message || "詳細処理がサーバー側で停止しました。");
@@ -8108,6 +8151,7 @@ async function runFastDetailPhase({
       : skippedIds.length ? [[]] : [];
     let completed = 0;
     for (const [index, batch] of batches.entries()) {
+      const lastBatch = index === batches.length - 1;
       importStatus.textContent = `${progressPrefix}: 詳細${completed}/${roomIds.length}件保存済み。次の${batch.length}件を確認中...`;
       updateWorkflowMonitor({
         state: "running",
@@ -8127,12 +8171,12 @@ async function runFastDetailPhase({
         receivedResponse = true;
         if (!response.ok) throw new Error(await readErrorResponse(response));
         const result = await response.json();
-        importSavedDetails(result.data, result.filename ?? "data/chrome_capture.json", batch.length);
+        importSavedDetails(result.data, result.filename ?? "data/chrome_capture.json", batch.length, lastBatch);
         completed += batch.length;
       } catch (error) {
         if (!receivedResponse) {
           try {
-            await waitForServerDetailAfterDisconnect(batchStartedAt, batch.length);
+            await waitForServerDetailAfterDisconnect(batchStartedAt, batch.length, lastBatch);
             completed += batch.length;
             continue;
           } catch (recoveryError) {
@@ -8149,6 +8193,7 @@ async function runFastDetailPhase({
   };
 
   let remaining;
+  let detailPhaseComplete = false;
   try {
     await captureDetailsInBatches(targetIds, skippedRoomIds);
     remaining = importedRealproRooms.filter(realproDetailNeedsRefresh)
@@ -8164,8 +8209,11 @@ async function runFastDetailPhase({
     if (remaining.length) {
       throw new Error(`詳細確認が${remaining.length}件未完了です。確認済みデータは保存されています。未確認の部屋だけ再開してください。`);
     }
+    detailPhaseComplete = true;
   } finally {
-    if (previewPending) renderPreview(latestRows);
+    detailCandidatePreview = detailPhaseComplete ? null : { revealed: true, stopped: true };
+    renderPreview(latestRows);
+    setCsvControls();
   }
 
   const detailElapsedMs = Date.now() - detailStartedAt;
@@ -9211,6 +9259,7 @@ function startCaptureProgressPolling() {
 function setCaptureRunning(isRunning, label = "取得中...") {
   if (isRunning && !captureIsRunning) captureRunStartedAt = Date.now();
   captureIsRunning = isRunning;
+  setCsvControls();
   if (isRunning) {
     captureLastError = "";
     hideOpsRecoveryPanel();
@@ -9708,10 +9757,16 @@ function importCaptureData(data, filename = "取得JSON", { deferCandidatePrevie
     setCsvControls();
     latestRows = buildCandidateRows();
     latestStats.expected = expectedStats;
+    const waitingForEarlyCandidates = detailCandidatePreview && !detailCandidatePreview.revealed;
+    const earlyCandidateCount = waitingForEarlyCandidates ? verifiedDetailPreviewRows(latestRows).length : 0;
+    const revealEarlyCandidates = waitingForEarlyCandidates && earlyCandidateCount >= EARLY_DETAIL_CANDIDATES;
+    if (revealEarlyCandidates) detailCandidatePreview.revealed = true;
     // A coverage failure must hide stale rows immediately, even between checkpoints.
-    const previewDeferred = deferCandidatePreview && realproCandidateCoverageReady(currentImportMeta.realproCoverage)
+    const previewDeferred = !revealEarlyCandidates && (waitingForEarlyCandidates || deferCandidatePreview)
+      && realproCandidateCoverageReady(currentImportMeta.realproCoverage)
       && !candidateListWaitingForESeikatsu();
     if (!previewDeferred) renderPreview(latestRows);
+    else if (waitingForEarlyCandidates) updateDetailPreviewNotice(earlyCandidateCount);
     const detailMergedCount = importedRealproRooms.filter((room) => room.webAd || Number(room.applicationCount) > 0).length;
     const detailUnconfirmedCount = detailUnconfirmedRooms(importedRealproRooms).length;
     const detailUnconfirmedCauseText = detailUnconfirmedCauseBreakdownText(importedRealproRooms);
@@ -10187,7 +10242,7 @@ function captureFreshnessBlockingText() {
 }
 
 function requireESeikatsuFullCoverage(actionLabel) {
-  const message = dataCoverageBlockingText();
+  const message = unfinishedDetailCsvMessage() || dataCoverageBlockingText();
   if (!message) return true;
   resultSummary.textContent = `${actionLabel}: ${message}`;
   return false;
@@ -10713,7 +10768,7 @@ async function saveCsvExportSet() {
   } catch (error) {
     resultSummary.textContent = `CSV保存に失敗しました: ${error.message}`;
   } finally {
-    saveCsvFiles.disabled = false;
+    setCsvControls();
     saveCsvFiles.textContent = previousText;
   }
 }
