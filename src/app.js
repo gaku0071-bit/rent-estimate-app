@@ -2,6 +2,7 @@ const CSV_SCHEMA_VERSION = "2026-06-22.1";
 const DETAIL_RULE_VERSION = "2026-11-22.1";
 const MAX_PREVIEW_ROWS = 250;
 const MAX_MANUAL_REVIEW_ROWS = 250;
+const DETAIL_PREVIEW_REFRESH_ROOMS = 100;
 
 const railwayStations = {
   "地下南北線": [
@@ -8063,7 +8064,16 @@ async function runFastDetailPhase({
     : [];
   importStatus.textContent = `${progressPrefix}: 一覧${totalRealproRooms}件から候補外${skippedCount}件を先に除外。詳細${targetIds.length}件を確認しています...`;
   const detailStartedAt = Date.now();
-  const waitForServerDetailAfterDisconnect = async (batchStartedAt) => {
+  let roomsSincePreview = 0;
+  let previewPending = false;
+  const importSavedDetails = (data, filename, savedRooms = 0) => {
+    roomsSincePreview += savedRooms;
+    previewPending = importCaptureData(data, filename, {
+      deferCandidatePreview: roomsSincePreview < DETAIL_PREVIEW_REFRESH_ROOMS,
+    }) === true;
+    if (!previewPending) roomsSincePreview = 0;
+  };
+  const waitForServerDetailAfterDisconnect = async (batchStartedAt, batchSize) => {
     const deadline = Date.now() + 240000;
     while (Date.now() < deadline) {
       await new Promise((resolve) => window.setTimeout(resolve, 2000));
@@ -8085,7 +8095,7 @@ async function runFastDetailPhase({
       if (progress.status === "complete") {
         const saved = await fetch(`/data/chrome_capture.json?ts=${Date.now()}`);
         if (!saved.ok) throw new Error("詳細処理は終了しましたが、保存データを読み込めませんでした。");
-        importCaptureData(await saved.json(), "data/chrome_capture.json");
+        importSavedDetails(await saved.json(), "data/chrome_capture.json", batchSize);
         return true;
       }
       throw new Error(progress.message || "詳細処理がサーバー側で停止しました。");
@@ -8117,12 +8127,12 @@ async function runFastDetailPhase({
         receivedResponse = true;
         if (!response.ok) throw new Error(await readErrorResponse(response));
         const result = await response.json();
-        importCaptureData(result.data, result.filename ?? "data/chrome_capture.json");
+        importSavedDetails(result.data, result.filename ?? "data/chrome_capture.json", batch.length);
         completed += batch.length;
       } catch (error) {
         if (!receivedResponse) {
           try {
-            await waitForServerDetailAfterDisconnect(batchStartedAt);
+            await waitForServerDetailAfterDisconnect(batchStartedAt, batch.length);
             completed += batch.length;
             continue;
           } catch (recoveryError) {
@@ -8131,27 +8141,31 @@ async function runFastDetailPhase({
         }
         try {
           const saved = await fetch(`/data/chrome_capture.json?ts=${Date.now()}`);
-          if (saved.ok) importCaptureData(await saved.json(), "data/chrome_capture.json");
+          if (saved.ok) importSavedDetails(await saved.json(), "data/chrome_capture.json");
         } catch { /* The original capture error remains the reason for stopping. */ }
         throw new Error(`詳細${completed}/${roomIds.length}件を保存済み。失敗した組から再開できます。${error.message}`);
       }
     }
   };
 
-  await captureDetailsInBatches(targetIds, skippedRoomIds);
-
-  let remaining = importedRealproRooms.filter(realproDetailNeedsRefresh)
-    .filter((room) => targetIds.includes(String(room.realproRoomId || "")));
-  if (remaining.length) {
-    const remainingIds = remaining.map((room) => String(room.realproRoomId || "")).filter(Boolean);
-    importStatus.textContent = `${progressPrefix}: 詳細未確認${remainingIds.length}件だけを再取得しています...`;
-    await captureDetailsInBatches(remainingIds);
+  let remaining;
+  try {
+    await captureDetailsInBatches(targetIds, skippedRoomIds);
     remaining = importedRealproRooms.filter(realproDetailNeedsRefresh)
       .filter((room) => targetIds.includes(String(room.realproRoomId || "")));
-  }
+    if (remaining.length) {
+      const remainingIds = remaining.map((room) => String(room.realproRoomId || "")).filter(Boolean);
+      importStatus.textContent = `${progressPrefix}: 詳細未確認${remainingIds.length}件だけを再取得しています...`;
+      await captureDetailsInBatches(remainingIds);
+      remaining = importedRealproRooms.filter(realproDetailNeedsRefresh)
+        .filter((room) => targetIds.includes(String(room.realproRoomId || "")));
+    }
 
-  if (remaining.length) {
-    throw new Error(`詳細確認が${remaining.length}件未完了です。確認済みデータは保存されています。未確認の部屋だけ再開してください。`);
+    if (remaining.length) {
+      throw new Error(`詳細確認が${remaining.length}件未完了です。確認済みデータは保存されています。未確認の部屋だけ再開してください。`);
+    }
+  } finally {
+    if (previewPending) renderPreview(latestRows);
   }
 
   const detailElapsedMs = Date.now() - detailStartedAt;
@@ -9606,7 +9620,7 @@ function startESeikatsuReview({ forceRestart = false, recoveryAttempt = 0 } = {}
   return eSeikatsuReviewPromise;
 }
 
-function importCaptureData(data, filename = "取得JSON") {
+function importCaptureData(data, filename = "取得JSON", { deferCandidatePreview = false } = {}) {
   try {
     const importedAt = new Date();
     currentImportMeta = {
@@ -9694,7 +9708,10 @@ function importCaptureData(data, filename = "取得JSON") {
     setCsvControls();
     latestRows = buildCandidateRows();
     latestStats.expected = expectedStats;
-    renderPreview(latestRows);
+    // A coverage failure must hide stale rows immediately, even between checkpoints.
+    const previewDeferred = deferCandidatePreview && realproCandidateCoverageReady(currentImportMeta.realproCoverage)
+      && !candidateListWaitingForESeikatsu();
+    if (!previewDeferred) renderPreview(latestRows);
     const detailMergedCount = importedRealproRooms.filter((room) => room.webAd || Number(room.applicationCount) > 0).length;
     const detailUnconfirmedCount = detailUnconfirmedRooms(importedRealproRooms).length;
     const detailUnconfirmedCauseText = detailUnconfirmedCauseBreakdownText(importedRealproRooms);
@@ -9804,6 +9821,7 @@ function importCaptureData(data, filename = "取得JSON") {
       importedRealproRooms.length ? "次回の候補作成は読み込みデータを使用します。" : "リアプロ本文が取得できていないため、サンプルデータを使用します。",
     ]);
     updateResultSummaryText();
+    return previewDeferred;
   } catch (error) {
     clearLoadedCaptureData();
     importStatus.textContent = `読み込みに失敗しました: ${error.message}`;

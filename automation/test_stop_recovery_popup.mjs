@@ -9,6 +9,7 @@ const staticFiles = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/realpro_candidate_policy.cjs", ["realpro_candidate_policy.cjs", "text/javascript; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
 ]);
 const staticServer = http.createServer(async (request, response) => {
@@ -312,7 +313,104 @@ try {
     await fs.mkdir(path.join(root, "qa"), { recursive: true });
     await page.screenshot({ path: path.join(root, "qa", `boundary-stop-${viewport.width}.png`), fullPage: true });
   }
-  console.log(JSON.stringify({ ok: true, repairStopDesktopAndMobile:true, popup: actual, panel, completedListStop, coverageBlocked, polledDetailFailure, detailBatching, disconnectedDetail }, null, 2));
+  await page.setViewportSize({width:1440,height:900});
+
+  const previewRefresh = await page.evaluate(async () => {
+    const originalFetch = window.fetch;
+    const originalPreview = renderPreview;
+    const originalTimeout = window.setTimeout;
+    const originalRunning = captureIsRunning;
+    const now = new Date().toISOString();
+    for (const el of searchForm.elements) {
+      if (el.type === "checkbox") el.checked = false;
+      else if (["rentMin", "rentMax", "walkMinutes"].includes(el.name)) el.value = "0";
+      else if (el.tagName === "SELECT") el.value = "";
+    }
+    const ids = Array.from({length:120}, (_,index) => String(index+1));
+    const snapshot = (checked, lifeComplete = true) => ({
+      capturedAt:now,
+      realpro:{rawText:"120棟 120戸",listSort:"addr:asc",chunkMeta:{expectedPages:1},
+        pageCaptures:[{pageNumber:1,url:"https://www.realnetpro.com/main.php?page=0&key=addr&odr=asc",
+          roomCount:120,roomRowCount:120,roomAnchorCount:120,roomIds:ids,summaryRooms:120,listSort:"addr:asc",stopReason:"last-page-reached"}],
+        rooms:ids.map((id,index) => ({realproRoomId:id,building:`fixture-${id}`,room:"101",layout:"1LDK",rent:60000,status:"空室",
+          ...(index < checked ? {applicationCount:0,applicationCountStatus:"API確認",detailCaptureStatus:"取得OK",
+            detailRuleVersion:DETAIL_RULE_VERSION,adFee:"1ヶ月",adFeeStatus:"確認済み",webAd:"可"} : {applicationCount:null,detailCaptureStatus:"未取得"})})),
+      },
+      eSeikatsu:{rooms:[{building:"unrelated-fixture",room:"101",status:"募集中",listing:"掲載中"}]},
+      eSeikatsuCache:{used:lifeComplete,meta:{isFull:lifeComplete,totalCount:1}},
+    });
+    captureIsRunning = true;
+    try {
+      const results = {};
+      for (const mode of ["complete","exact100","stop","cannotReload","disconnect","lifeIncomplete"]) {
+        importCaptureData(snapshot(0));
+        let saved = 0, stops = 0, error = "";
+        const requests = [], rendered = [];
+        const final20 = mode === "lifeIncomplete";
+        renderPreview = (rows) => {
+          rendered.push({checked:importedRealproRooms.filter(r=>r.detailCaptureStatus==="取得OK").length,
+            lifeComplete:currentImportMeta.eSeikatsuCoverage.isFull});
+          originalPreview(rows);
+        };
+        window.setTimeout = (callback, ms, ...args) => originalTimeout(callback, Math.min(ms,5), ...args);
+        window.fetch = async (url, options) => {
+          if (url === "/api/capture-progress") {
+            return {ok:true,json:async()=>({status:"complete",startedAt:new Date().toISOString()})};
+          }
+          if (String(url).startsWith("/data/chrome_capture.json")) {
+            stops++;
+            return {ok:mode!=="cannotReload",json:async()=>snapshot(saved)};
+          }
+          if (url !== "/api/realpro-detail-targets") throw new Error(`Unexpected URL: ${url}`);
+          const batch = JSON.parse(options.body).roomIds;
+          requests.push(batch.length);
+          if (["stop","cannotReload"].includes(mode) && saved === 40) {
+            if (mode === "stop") saved += 5;
+            return {ok:false,headers:{get:()=>"application/json"},json:async()=>({error:"fixture stop"})};
+          }
+          saved += batch.length;
+          if (mode === "disconnect" && saved === 100) throw new TypeError("fixture disconnect");
+          return {ok:true,json:async()=>({data:snapshot(saved,!final20)})};
+        };
+        const targetCount = final20 ? 20 : mode === "exact100" ? 100 : 120;
+        try { await runFastDetailPhase({targetIds:ids.slice(0,targetCount),totalStartedAt:Date.now(),quiet:true}); }
+        catch (failure) { error = failure.message; }
+        results[mode] = {requests,rendered,stops,error,tableEmpty:previewRows.textContent.trim()==="",rowCount:latestRows.length};
+        renderPreview = originalPreview;
+      }
+      return results;
+    } finally {
+      window.fetch = originalFetch;
+      window.setTimeout = originalTimeout;
+      renderPreview = originalPreview;
+      captureIsRunning = originalRunning;
+    }
+  });
+  for (const name of ["complete","disconnect"]) {
+    const result = previewRefresh[name];
+    if (result.error || result.rowCount !== 120 || result.requests.join() !== "20,20,20,20,20,20"
+        || result.rendered.map(r=>r.checked).join() !== "100,120" || result.stops !== (name === "disconnect" ? 1 : 0)) {
+      throw new Error(`${name} did not retain checkpoints and render at 100 and completion: ${JSON.stringify(result)}`);
+    }
+  }
+  const exact100 = previewRefresh.exact100;
+  if (exact100.error || exact100.rowCount !== 100 || exact100.requests.join() !== "20,20,20,20,20"
+      || exact100.rendered.map(r=>r.checked).join() !== "100") {
+    throw new Error(`The final 100-room boundary painted twice: ${JSON.stringify(exact100)}`);
+  }
+  for (const [name, expected] of [["stop",45],["cannotReload",40]]) {
+    const result = previewRefresh[name];
+    if (!result.error.includes("fixture stop") || result.requests.join() !== "20,20,20"
+        || result.rendered.map(r=>r.checked).join() !== String(expected) || result.rowCount !== expected) {
+      throw new Error(`${name} did not render latest available data at stop: ${JSON.stringify(result)}`);
+    }
+  }
+  const incomplete = previewRefresh.lifeIncomplete;
+  if (incomplete.rendered.length !== 1 || incomplete.rendered[0].lifeComplete || !incomplete.tableEmpty) {
+    throw new Error(`Incomplete ESeikatsu data did not immediately clear the preview: ${JSON.stringify(incomplete)}`);
+  }
+
+  console.log(JSON.stringify({ ok: true, repairStopDesktopAndMobile:true, popup: actual, panel, completedListStop, coverageBlocked, polledDetailFailure, detailBatching, disconnectedDetail, previewRefresh }, null, 2));
 } finally {
   await browser.close();
   await new Promise((resolve) => staticServer.close(resolve));
