@@ -1345,6 +1345,7 @@ function resetToBlank() {
   el("monthlyGuaranteeRate").value = 0;
   el("monthlyGuaranteeMinimum").value = 0;
   syncGuaranteeInputAvailability();
+  el("fullMoveInCommonFee").checked = false;
   el("includeNextMonth").checked = false;
   el("includeCorporateGuarantee").checked = false;
   el("includeFreeRentNote").checked = false;
@@ -1386,6 +1387,7 @@ function loadData(data) {
   el("freeRentStart").value = "";
   el("freeRentEnd").value = "";
   syncProrateFromMoveInDate();
+  el("fullMoveInCommonFee").checked = Boolean(settings.fullMoveInCommonFee);
   el("includeNextMonth").checked = Boolean(settings.includeNextMonth);
   el("includeCorporateGuarantee").checked = Boolean(settings.includeCorporateGuarantee);
 
@@ -1888,6 +1890,7 @@ function proratableMonthlyFee(fee) {
 
 function skipProration(fee) {
   if (fee.id === "parkingFee") return false;
+  if (fee.id === "commonFee" && el("fullMoveInCommonFee").checked) return true;
   return Boolean(fee.noProrate) || !proratableMonthlyFee(fee);
 }
 
@@ -2334,10 +2337,14 @@ function renderEstimate() {
   const freeRange = freeRentRange();
   const includeNextMonth = shouldIncludeNextMonthRent();
   const moveInWarning = updateMoveInDateWarning();
+  const proratedFeeLabels = el("fullMoveInCommonFee").checked
+    ? "家賃、駐車場"
+    : "家賃、共益費・管理費、駐車場";
+  const moveInFeeNote = `日割は${proratedFeeLabels}のみ計算し、その他の月額費用は日割せず入居月分を満額で含めています。`;
   const rentRuleNote = moveInParts
     ? includeNextMonth
-      ? "翌月分を初期費用に含める設定のため、翌月分の月額費用を見積に含めています。日割は家賃、共益費・管理費、駐車場のみ計算し、その他の月額費用は日割せず入居月分を満額で含めています。"
-      : "入居月の日割のみ見積に含めています。日割は家賃、共益費・管理費、駐車場のみ計算し、その他の月額費用は日割せず入居月分を満額で含めています。翌月分を含める場合は「翌月分を初期費用に含める」にチェックしてください。"
+      ? `翌月分の月額費用を見積に含めています。${moveInFeeNote}`
+      : `入居月分の月額費用を見積に含めています。${moveInFeeNote}`
     : includeNextMonth
       ? "翌月分を初期費用に含める設定のため、翌月分の月額費用を見積に含めています。入居開始日が未入力のため、入居月の日割は計算していません。"
       : "";
@@ -2786,7 +2793,7 @@ document.addEventListener("change", (event) => {
       : "火災保険料を年払い・契約時払いとして初期費用に反映しました。";
     return;
   }
-  if (["freeRentStart", "freeRentEnd", "includeNextMonth"].includes(target.id)) {
+  if (["freeRentStart", "freeRentEnd", "fullMoveInCommonFee", "includeNextMonth"].includes(target.id)) {
     renderEstimate();
     return;
   }
