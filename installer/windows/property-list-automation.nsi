@@ -7,6 +7,8 @@ Unicode true
 !define SOURCE_ROOT "..\..\dist\windows-installer-source\property-list-automation"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\PropertyListAutomation"
 
+Var PowerShellPath
+
 Name "${APP_NAME}"
 OutFile "..\..\dist\property-list-automation-windows-${APP_VERSION}.exe"
 InstallDir "$LOCALAPPDATA\PropertyListAutomation"
@@ -56,7 +58,11 @@ Section "本体" SEC_MAIN
   SetOutPath "$PLUGINSDIR"
   File /oname=prepare_update.ps1 "prepare_update.ps1"
   File /oname=cleanup_legacy_shortcuts.ps1 "cleanup_legacy_shortcuts.ps1"
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\prepare_update.ps1" -InstallRoot "$INSTDIR"'
+  ; Use native PowerShell so the update check can read 64-bit runtime paths.
+  StrCpy $PowerShellPath "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  IfFileExists "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" 0 +2
+    StrCpy $PowerShellPath "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  nsExec::ExecToStack '"$PowerShellPath" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\prepare_update.ps1" -InstallRoot "$INSTDIR"'
   Pop $R0
   Pop $R1
   StrCmp $R0 "0" update_preflight_ok
@@ -83,7 +89,7 @@ Section "本体" SEC_MAIN
   CreateShortCut "$SMPROGRAMS\${APP_NAME}\アンインストール.lnk" "$INSTDIR\Uninstall-PropertyListAutomation.exe"
   CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\START_WINDOWS.bat"
   IfErrors update_install_failed
-  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\cleanup_legacy_shortcuts.ps1" -InstallRoot "$INSTDIR" -ApplicationName "${APP_NAME}"'
+  nsExec::ExecToStack '"$PowerShellPath" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\cleanup_legacy_shortcuts.ps1" -InstallRoot "$INSTDIR" -ApplicationName "${APP_NAME}"'
   Pop $R0
   Pop $R1
   StrCmp $R0 "0" update_shortcuts_cleaned

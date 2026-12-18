@@ -32,6 +32,11 @@ CHROME_EXECUTION_TAB_HOST: Optional[str] = None
 APPLE_EVENT_SCRIPT_CHUNK_THRESHOLD = 12000
 APPLE_EVENT_SCRIPT_CHUNK_SIZE = 9000
 KNOWN_APPLICATION_COUNT_STATUSES = {"API確認", "本文確認"}
+REALPRO_DETAIL_LOGIN_GUIDANCE = (
+    "リアプロの詳細取得がログイン画面へ転送されました。"
+    "専用Chromeでリアプロに再ログインし、リスト検索結果を開いてから"
+    "「原因を確認して続きから再開」を押してください。"
+)
 
 
 def save_capture_json(data: dict) -> None:
@@ -1213,9 +1218,9 @@ def capture_realpro_detail_summaries(
                   equipment: [],
                   applicationCount: null,
                   applicationCountStatus: 'LOGIN_REQUIRED',
-                  applicationCountReason: 'RealPro redirected the detail request to the login page.',
+                  applicationCountReason: 'リアプロの詳細取得がログイン画面へ転送され、申込件数を確認できませんでした。',
                   detailCaptureStatus: 'LOGIN_REQUIRED',
-                  detailCaptureReason: 'Sign in again in the dedicated Chrome before retrying details.',
+                  detailCaptureReason: {json.dumps(REALPRO_DETAIL_LOGIN_GUIDANCE, ensure_ascii=False)},
                   detailTextLength: 0,
                 }};
               }}
@@ -2501,7 +2506,7 @@ def retry_realpro_details_from_capture(
             errors.append(str(chunk_details[0].get("detailCaptureReason") or "この組の詳細はすべて取得エラーでした。"))
             break
         if any(detail.get("detailCaptureStatus") == "LOGIN_REQUIRED" for detail in chunk_details):
-            errors.append("RealPro login expired in the dedicated Chrome. Sign in again before retrying details.")
+            errors.append(REALPRO_DETAIL_LOGIN_GUIDANCE)
             break
         if any(detail.get("detailCaptureStatus") == "MAINTENANCE" for detail in chunk_details):
             errors.append("リアプロの混雑またはメンテナンスを検知したため、残りの詳細取得を停止しました。")

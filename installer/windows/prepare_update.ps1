@@ -8,7 +8,21 @@ $ErrorActionPreference = 'Stop'
 
 function Get-AppProcesses($Root) {
   $runtime = [IO.Path]::GetFullPath((Join-Path $Root 'runtime')).TrimEnd('\') + '\'
-  return @(Get-CimInstance Win32_Process | Where-Object {
+  try {
+    $processes = @(Get-CimInstance Win32_Process)
+  } catch {
+    if ($_.FullyQualifiedErrorId -notlike 'HRESULT 0x80070005,*') { throw }
+    # Without command lines, never stop a process. Proceed only if paths rule out
+    # every process that could be using the bundled runtime.
+    foreach ($process in (Get-Process | Where-Object { $_.ProcessName -in @('node', 'python') })) {
+      $executable = $process.Path
+      if (-not $executable -or $executable.StartsWith($runtime, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Cannot confirm the app is closed without Windows process details. Close the app before updating. No process was stopped.'
+      }
+    }
+    return @()
+  }
+  return @($processes | Where-Object {
     $_.ExecutablePath -and
     $_.ExecutablePath.StartsWith($runtime, [StringComparison]::OrdinalIgnoreCase) -and
     $_.Name -in @('node.exe', 'python.exe') -and
