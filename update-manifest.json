@@ -1,22 +1,20 @@
 {
   "schemaVersion": 1,
-  "publishedAt": "2026-12-04T05:52:20.000Z",
+  "publishedAt": "2026-12-18T02:17:07.000Z",
   "windows": {
-    "version": "2026.12.04.1",
-    "url": "https://raw.githubusercontent.com/gaku0071-bit/rent-estimate-app/property-list-updates/downloads/property-list-automation-windows-2026.12.04.1.exe",
-    "sha256": "24c3efaa3523f659a4377652bc77f84ab2032cc59baa4aa51fd123a66337b716",
+    "version": "2026.12.18.1",
+    "url": "https://raw.githubusercontent.com/gaku0071-bit/rent-estimate-app/property-list-updates/downloads/property-list-automation-windows-2026.12.18.1.exe",
+    "sha256": "01c19d69950545cea41ada50338d94fd521f5dc60cf90888f4f0fc6f1c00cd4e",
     "packageType": "exe",
-    "fileName": "property-list-automation-windows-2026.12.04.1.exe",
+    "fileName": "property-list-automation-windows-2026.12.18.1.exe",
     "required": false,
     "notes": [
-      "リアプロの表示総数と保存数に差があっても、ページ・行・IDの検証に通った取得済み範囲から候補を作成可能に変更",
-      "総戸数差は画面・CSVに警告として表示し、全件一致・網羅性の保証とは区別",
-      "重複IDを整理し、内容が矛盾する部屋・詳細未確認・空室状態不明は保留",
-      "いい生活照合・広告可否・申込件数・定期借家除外と当日データ保護を維持",
-      "別保存一覧の点検・明示承認・バックアップと復元、起動・途中再開・旧ショートカット整理を改善",
-      "既存の取得データ・CSV・履歴・Chromeログイン情報を保持して更新",
-      "旧版からの自動更新とNSIS版のサイレント更新に対応",
-      "通常の手動インストール・更新では完了画面から起動を選択可能",
+      "途中再開では同じ検索・鮮度・判定条件が確認できた詳細を再利用",
+      "詳細確認の応答を差分化し、不一致時は取得をやり直さず保存済みデータを読み直す",
+      "確認済み候補が10件に達したら暫定表示。詳細確認の完了までは正式CSVの出力を保留",
+      "リアプロ詳細がログイン画面に転送された際の再ログイン・再開案内を日本語化",
+      "Windowsのプロセス確認を改善し、稼働状態を確認できない場合や取得中は書き込み前に停止",
+      "保存データ・CSVを保持した上書き更新とショートカットの重複防止を確認",
       "コード署名なしのため、Windowsの許可操作が必要な場合があります"
     ]
   },
