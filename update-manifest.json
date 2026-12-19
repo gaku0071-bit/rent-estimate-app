@@ -1,21 +1,18 @@
 {
   "schemaVersion": 1,
-  "publishedAt": "2026-12-18T02:17:07.000Z",
+  "publishedAt": "2026-12-19T03:59:06.270Z",
   "windows": {
-    "version": "2026.12.18.1",
-    "url": "https://raw.githubusercontent.com/gaku0071-bit/rent-estimate-app/property-list-updates/downloads/property-list-automation-windows-2026.12.18.1.exe",
-    "sha256": "01c19d69950545cea41ada50338d94fd521f5dc60cf90888f4f0fc6f1c00cd4e",
+    "version": "2026.12.19.1",
+    "url": "https://raw.githubusercontent.com/gaku0071-bit/rent-estimate-app/property-list-updates/downloads/property-list-automation-windows-2026.12.19.1.exe",
+    "sha256": "ddaf3704721d0a02996a783a99324c4369709f93bcb9c1fed442b5511905d9db",
     "packageType": "exe",
-    "fileName": "property-list-automation-windows-2026.12.18.1.exe",
+    "fileName": "property-list-automation-windows-2026.12.19.1.exe",
     "required": false,
     "notes": [
-      "途中再開では同じ検索・鮮度・判定条件が確認できた詳細を再利用",
-      "詳細確認の応答を差分化し、不一致時は取得をやり直さず保存済みデータを読み直す",
-      "確認済み候補が10件に達したら暫定表示。詳細確認の完了までは正式CSVの出力を保留",
-      "リアプロ詳細がログイン画面に転送された際の再ログイン・再開案内を日本語化",
-      "Windowsのプロセス確認を改善し、稼働状態を確認できない場合や取得中は書き込み前に停止",
-      "保存データ・CSVを保持した上書き更新とショートカットの重複防止を確認",
-      "コード署名なしのため、Windowsの許可操作が必要な場合があります"
+      "新しく作る更新前バックアップをZIPに圧縮します。従来のフォルダ形式のバックアップも引き続き復元に使えます。",
+      "ZIPはサイズとSHA-256、内容を検証してから復元します。保存データ・CSV・既存バックアップは更新で削除しません。",
+      "その月の初回起動時に保存容量と削除候補を表示します。削除は対象を選び、確認した場合のみ実行します。",
+      "コード署名なしのため、Windowsの許可操作が必要な場合があります。"
     ]
   },
   "mac": {
